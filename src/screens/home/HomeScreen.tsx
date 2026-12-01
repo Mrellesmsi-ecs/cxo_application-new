@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -14,8 +20,16 @@ import { Conference } from "./Conference";
 import Sponsors from "./Sponsors";
 import Speakers from "./Speakers";
 import SortableList from "../../components/common/SortableList";
-import SessionSheet, { SheetContent, StatusBadge } from "../../storage/SessionSheet";
-import { SESSIONS, formatStart, getStatus, useNow } from "../../storage/Session";
+import SessionSheet, {
+  SheetContent,
+  StatusBadge,
+} from "../../storage/SessionSheet";
+import {
+  SESSIONS,
+  formatStart,
+  getStatus,
+  useNow,
+} from "../../storage/Session";
 
 const ACCENT = "#B974FF";
 const MEDIUM = { fontFamily: "Poppins_500Medium" };
@@ -37,16 +51,29 @@ const ALL_IDS = SESSIONS.map((s) => s.id);
 const CARD_HEIGHT = 244;
 const ROW_HEIGHT = 92;
 
-const byIds = (ids: string[]) => ids.flatMap((id) => SESSIONS.filter((s) => s.id === id));
+const byIds = (ids: string[]) =>
+  ids.flatMap((id) => SESSIONS.filter((s) => s.id === id));
 
-function SectionHeader({ title, action, onPress }: { title: string; action?: string; onPress?: () => void }) {
+function SectionHeader({
+  title,
+  action,
+  onPress,
+}: {
+  title: string;
+  action?: string;
+  onPress?: () => void;
+}) {
   return (
     <View className="mb-3 mt-6 flex-row items-center justify-between px-5">
       <Text style={BOLD} className="text-lg text-white">
         {title}
       </Text>
       {action ? (
-        <Pressable onPress={onPress} hitSlop={10} className="flex-row items-center">
+        <Pressable
+          onPress={onPress}
+          hitSlop={10}
+          className="flex-row items-center"
+        >
           <Text style={MEDIUM} className="mr-1 text-sm text-[#B974FF]">
             {action}
           </Text>
@@ -61,7 +88,11 @@ function InfoRow({ icon, text }: { icon: IconName; text: string }) {
   return (
     <View className="mt-1 flex-row items-center">
       <Ionicons name={icon} size={14} color={ACCENT} />
-      <Text style={MEDIUM} numberOfLines={1} className="ml-2 flex-1 text-xs text-white/70">
+      <Text
+        style={MEDIUM}
+        numberOfLines={1}
+        className="ml-2 flex-1 text-xs text-white/70"
+      >
         {text}
       </Text>
     </View>
@@ -76,7 +107,11 @@ function Heart({ saved, onPress }: { saved: boolean; onPress: () => void }) {
       accessibilityRole="button"
       accessibilityLabel={saved ? "Remove from saved" : "Save session"}
     >
-      <Ionicons name={saved ? "heart" : "heart-outline"} size={22} color={saved ? ACCENT : "#FFFFFF"} />
+      <Ionicons
+        name={saved ? "heart" : "heart-outline"}
+        size={22}
+        color={saved ? ACCENT : "#FFFFFF"}
+      />
     </Pressable>
   );
 }
@@ -100,9 +135,14 @@ export default function HomeScreen() {
         if (!raw) return;
         const data = JSON.parse(raw);
         setSavedIds(data.saved ?? []);
-        const order: string[] = (data.featured ?? []).filter((id: string) => ALL_IDS.includes(id));
+        const order: string[] = (data.featured ?? []).filter((id: string) =>
+          ALL_IDS.includes(id),
+        );
         // Sessions added since the last visit go at the end
-        setFeaturedIds([...order, ...ALL_IDS.filter((id) => !order.includes(id))]);
+        setFeaturedIds([
+          ...order,
+          ...ALL_IDS.filter((id) => !order.includes(id)),
+        ]);
       })
       .catch((error) => console.warn("Could not load saved sessions", error))
       .finally(() => setHydrated(true));
@@ -129,7 +169,9 @@ export default function HomeScreen() {
   const featuredSessions = byIds(featuredIds);
 
   const toggleSaved = (id: string) =>
-    setSavedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+    setSavedIds((ids) =>
+      ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id],
+    );
 
   return (
     <Layout
@@ -160,11 +202,19 @@ export default function HomeScreen() {
       {/* Hero banner */}
       <FadeInView>
         <View className="mx-4 overflow-hidden rounded-3xl">
-          <LinearGradient colors={["#2A0F55", "#6A0DFF"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
+          <LinearGradient
+            colors={["#2A0F55", "#6A0DFF"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+          >
             <View className="p-5">
               {/* Large faded icon in place of artwork */}
               <View className="absolute -right-6 top-4 opacity-20">
-                <Ionicons name="hardware-chip-outline" size={170} color="#FFFFFF" />
+                <Ionicons
+                  name="hardware-chip-outline"
+                  size={170}
+                  color="#FFFFFF"
+                />
               </View>
 
               <Text style={BOLD} className="text-3xl leading-10 text-white">
@@ -206,10 +256,16 @@ export default function HomeScreen() {
                 accessibilityState={{ selected: active }}
                 style={{ width: (width - 32 - 32) / 5 }}
                 className={`items-center rounded-2xl border py-3 ${
-                  active ? "border-[#B974FF] bg-[#3B1A6B]" : "border-white/10 bg-[#1A1524]"
+                  active
+                    ? "border-[#B974FF] bg-[#3B1A6B]"
+                    : "border-white/10 bg-[#1A1524]"
                 }`}
               >
-                <Ionicons name={item.icon} size={22} color={active ? "#FFFFFF" : ACCENT} />
+                <Ionicons
+                  name={item.icon}
+                  size={22}
+                  color={active ? "#FFFFFF" : ACCENT}
+                />
                 <Text
                   style={MEDIUM}
                   numberOfLines={1}
@@ -251,15 +307,25 @@ export default function HomeScreen() {
                       <StatusBadge status={getStatus(session, now)} />
                     </View>
                     <View className="absolute right-3 top-3">
-                      <Heart saved={savedIds.includes(session.id)} onPress={() => toggleSaved(session.id)} />
+                      <Heart
+                        saved={savedIds.includes(session.id)}
+                        onPress={() => toggleSaved(session.id)}
+                      />
                     </View>
                   </View>
                 </LinearGradient>
                 <View className="p-3">
-                  <Text style={BOLD} numberOfLines={1} className="text-sm text-white">
+                  <Text
+                    style={BOLD}
+                    numberOfLines={1}
+                    className="text-sm text-white"
+                  >
                     {session.title}
                   </Text>
-                  <InfoRow icon="calendar-outline" text={formatStart(session)} />
+                  <InfoRow
+                    icon="calendar-outline"
+                    text={formatStart(session)}
+                  />
                   <InfoRow icon="location-outline" text={session.place} />
                   <Pressable
                     onPress={() => setSheet({ type: "detail", id: session.id })}
@@ -305,10 +371,17 @@ export default function HomeScreen() {
                   <Ionicons name={session.icon} size={28} color={ACCENT} />
                 </View>
                 <View className="mx-3 flex-1">
-                  <Text style={BOLD} numberOfLines={1} className="text-sm text-white">
+                  <Text
+                    style={BOLD}
+                    numberOfLines={1}
+                    className="text-sm text-white"
+                  >
                     {session.title}
                   </Text>
-                  <InfoRow icon="calendar-outline" text={formatStart(session)} />
+                  <InfoRow
+                    icon="calendar-outline"
+                    text={formatStart(session)}
+                  />
                   <InfoRow icon="location-outline" text={session.place} />
                 </View>
                 <Heart saved onPress={() => toggleSaved(session.id)} />
@@ -318,11 +391,10 @@ export default function HomeScreen() {
         )}
       </View>
 
-<FadeInView delay={200}>
-   <Speakers />
+      <FadeInView delay={200}>
+        <Speakers />
+      </FadeInView>
 
-</FadeInView>
-   
       <Sponsors />
       <Conference />
 
