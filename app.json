@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "CXO_application",
+    "slug": "cxo-application",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": false,
+    "android": {
+      "package": "com.cxo.application",
+      "adaptiveIcon": {
+        "backgroundColor": "#0F172A"
+      }
+    },
+    "plugins": [
+      "expo-font",
+      "expo-video"
+    ]
+  }
+}
