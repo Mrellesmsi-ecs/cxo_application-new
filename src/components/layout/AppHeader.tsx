@@ -1,6 +1,11 @@
 // Header, side menu, notifications and conference pages, all in one file.
 // Save as src/components/layout/AppHeader.tsx
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -12,6 +17,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
   useWindowDimensions,
@@ -30,49 +36,105 @@ const DANGER = "#F87171";
 const MEDIUM = { fontFamily: "Poppins_500Medium" };
 const BOLD = { fontFamily: "Poppins_700Bold" };
 
-/* ---------- Notifications ---------- */
+/* ---------- Notification data ---------- */
 
-type AppNotification = { id: string; title: string; message: string; time: string };
+type Category = "sessions" | "updates" | "networking";
+type AppNotification = {
+  id: string;
+  title: string;
+  message: string;
+  date: string;
+  category: Category;
+};
 
-// SAMPLE DATA: replace with notifications from your backend
+// SAMPLE DATA: replace with notifications from your backend. Use [] to see the empty state.
 const NOTIFICATIONS: AppNotification[] = [
-  { id: "n1", title: "Welcome to the conference", message: "Browse the agenda and save your sessions.", time: "Sample" },
-  { id: "n2", title: "Opening Keynote", message: "The opening keynote is in the Main Hall.", time: "Sample" },
-  { id: "n3", title: "Networking Night", message: "Join other delegates at the Beachfront.", time: "Sample" },
+  {
+    id: "n1",
+    category: "updates",
+    title: "Welcome to the conference",
+    message: "Browse the agenda and save the sessions you want to attend.",
+    date: "Nov 29, 2026",
+  },
+  {
+    id: "n2",
+    category: "sessions",
+    title: "Opening Keynote",
+    message: "The opening keynote will be held in the Main Hall.",
+    date: "Nov 28, 2026",
+  },
+  {
+    id: "n3",
+    category: "networking",
+    title: "Networking Night",
+    message: "Join the other delegates at the Beachfront.",
+    date: "Nov 27, 2026",
+  },
 ];
 
-const STORAGE_KEY = "notifications.read.v1";
-let readIds: string[] = [];
+const CATEGORIES: { id: Category; label: string; hint: string }[] = [
+  { id: "sessions", label: "Session reminders", hint: "Talks and keynotes" },
+  { id: "updates", label: "Event updates", hint: "News from the organizers" },
+  { id: "networking", label: "Networking", hint: "Meetups and socials" },
+];
+
+type NotificationState = {
+  read: string[];
+  deleted: string[];
+  muted: Category[];
+  tipSeen: boolean;
+};
+
+const STORAGE_KEY = "notifications.state.v2";
+let store: NotificationState = {
+  read: [],
+  deleted: [],
+  muted: [],
+  tipSeen: false,
+};
 const listeners = new Set<() => void>();
 
-function update(next: string[]) {
-  readIds = next;
+function setStore(patch: Partial<NotificationState>, persist = true) {
+  store = { ...store, ...patch };
   listeners.forEach((listener) => listener());
+  if (persist) {
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(store)).catch((e) =>
+      console.warn("Could not save notifications", e),
+    );
+  }
 }
 
 AsyncStorage.getItem(STORAGE_KEY)
-  .then((raw) => raw && update(Array.from(new Set([...readIds, ...JSON.parse(raw)]))))
+  .then((raw) => raw && setStore(JSON.parse(raw), false))
   .catch((e) => console.warn("Could not load notifications", e));
 
-function markRead(ids: string[]) {
-  update(Array.from(new Set([...readIds, ...ids])));
-  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(readIds)).catch((e) =>
-    console.warn("Could not save notifications", e),
-  );
-}
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+
+const without = <T,>(list: T[], value: T) => list.filter((v) => v !== value);
+const markRead = (ids: string[]) =>
+  setStore({ read: Array.from(new Set([...store.read, ...ids])) });
+const removeNotification = (id: string) =>
+  setStore({ deleted: [...without(store.deleted, id), id] });
+const restoreNotification = (id: string) =>
+  setStore({ deleted: without(store.deleted, id) });
+const setMuted = (id: Category, muted: boolean) =>
+  setStore({
+    muted: muted ? [...without(store.muted, id), id] : without(store.muted, id),
+  });
 
 function useNotifications() {
-  const read = useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    () => readIds,
+  const state = useSyncExternalStore(subscribe, () => store);
+  const items = NOTIFICATIONS.filter(
+    (n) => !state.deleted.includes(n.id) && !state.muted.includes(n.category),
   );
-  const unread = NOTIFICATIONS.filter((n) => !read.includes(n.id)).length;
-  return { read, unread };
+  const history = NOTIFICATIONS.filter((n) => state.deleted.includes(n.id));
+  const unread = items.filter((n) => !state.read.includes(n.id)).length;
+  return { ...state, items, history, unread };
 }
 
 /* ---------- Conference pages ---------- */
@@ -98,17 +160,30 @@ type CardProps = {
   onPress?: () => void;
 };
 
-function Card({ icon, image, title, subtitle, meta, highlight, onPress }: CardProps) {
+function Card({
+  icon,
+  image,
+  title,
+  subtitle,
+  meta,
+  highlight,
+  onPress,
+}: CardProps) {
   return (
     <Pressable
       onPress={onPress}
       disabled={!onPress}
       className={`flex-row items-center rounded-2xl border p-3 active:opacity-70 ${
-        highlight ? "border-[#B974FF] bg-[#241640]" : "border-white/10 bg-[#1A1524]"
+        highlight
+          ? "border-[#B974FF] bg-[#241640]"
+          : "border-white/10 bg-[#1A1524]"
       }`}
     >
       {image ? (
-        <Image source={image} style={{ width: 48, height: 48, borderRadius: 24 }} />
+        <Image
+          source={image}
+          style={{ width: 48, height: 48, borderRadius: 24 }}
+        />
       ) : (
         <View className="h-12 w-12 items-center justify-center rounded-xl bg-[#3B1A6B]">
           <Ionicons name={icon ?? "ellipse"} size={22} color={ACCENT} />
@@ -131,38 +206,19 @@ function Card({ icon, image, title, subtitle, meta, highlight, onPress }: CardPr
   );
 }
 
-function PageContent({ page }: { page: PageName }) {
-  const { read, unread } = useNotifications();
-
+function PageContent({ page }: { page: Exclude<PageName, "Notifications"> }) {
   switch (page) {
-    case "Notifications":
-      return (
-        <>
-          {unread > 0 ? (
-            <Pressable onPress={() => markRead(NOTIFICATIONS.map((n) => n.id))} hitSlop={8} className="self-end">
-              <Text style={MEDIUM} className="text-sm text-[#B974FF]">
-                Mark all as read
-              </Text>
-            </Pressable>
-          ) : null}
-          {NOTIFICATIONS.map((item) => (
-            <Card
-              key={item.id}
-              icon="notifications-outline"
-              title={item.title}
-              subtitle={item.message}
-              meta={item.time}
-              highlight={!read.includes(item.id)}
-              onPress={() => markRead([item.id])}
-            />
-          ))}
-        </>
-      );
     case "Agenda":
       return (
         <>
           {SESSIONS.map((s) => (
-            <Card key={s.id} icon={s.icon} title={s.title} subtitle={s.subtitle} meta={`${formatStart(s)} · ${s.place}`} />
+            <Card
+              key={s.id}
+              icon={s.icon}
+              title={s.title}
+              subtitle={s.subtitle}
+              meta={`${formatStart(s)} · ${s.place}`}
+            />
           ))}
         </>
       );
@@ -178,7 +234,12 @@ function PageContent({ page }: { page: PageName }) {
       return (
         <>
           {SPONSORS.map((s) => (
-            <Card key={s.name} icon="ribbon-outline" title={s.name} subtitle={`${s.tier} sponsor`} />
+            <Card
+              key={s.name}
+              icon="ribbon-outline"
+              title={s.name}
+              subtitle={`${s.tier} sponsor`}
+            />
           ))}
         </>
       );
@@ -190,9 +251,9 @@ function PageContent({ page }: { page: PageName }) {
           subtitle="October 20-23, 2027"
           meta="Open in maps"
           onPress={() =>
-            Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(VENUE)}`).catch(
-              (e) => console.warn("Could not open maps", e),
-            )
+            Linking.openURL(
+              `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(VENUE)}`,
+            ).catch((e) => console.warn("Could not open maps", e))
           }
         />
       );
@@ -206,44 +267,616 @@ function DrawerPage({ page, onBack }: { page: PageName; onBack: () => void }) {
   const x = useRef(new Animated.Value(width)).current;
 
   useEffect(() => {
-    Animated.timing(x, { toValue: 0, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    Animated.timing(x, {
+      toValue: 0,
+      duration: 260,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
   }, [x]);
 
   const back = () =>
-    Animated.timing(x, { toValue: width, duration: 200, useNativeDriver: true }).start(({ finished }) => {
+    Animated.timing(x, {
+      toValue: width,
+      duration: 200,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
       if (finished) onBack();
     });
 
   return (
     <Animated.View
-      style={[StyleSheet.absoluteFill, { backgroundColor: "#0D0A14", paddingTop: insets.top, transform: [{ translateX: x }] }]}
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          backgroundColor: "#0D0A14",
+          paddingTop: insets.top,
+          transform: [{ translateX: x }],
+        },
+      ]}
     >
-      <View className="h-14 flex-row items-center px-4">
-        <Pressable
-          onPress={back}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          className="h-10 w-10 items-center justify-center rounded-full bg-[#1A1524]"
-        >
-          <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
-        </Pressable>
-        <Text accessibilityRole="header" style={BOLD} className="ml-3 text-lg text-white">
-          {page}
-        </Text>
-      </View>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 24, gap: 12 }}>
-        <PageContent page={page} />
-      </ScrollView>
+      {page === "Notifications" ? (
+        <NotificationsScreen onBack={back} />
+      ) : (
+        <>
+          <View className="h-14 flex-row items-center px-4">
+            <Pressable
+              onPress={back}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              className="h-10 w-10 items-center justify-center rounded-full bg-[#1A1524]"
+            >
+              <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
+            </Pressable>
+            <Text
+              accessibilityRole="header"
+              style={BOLD}
+              className="ml-3 text-lg text-white"
+            >
+              {page}
+            </Text>
+          </View>
+          <ScrollView
+            contentContainerStyle={{
+              padding: 16,
+              paddingBottom: insets.bottom + 24,
+              gap: 12,
+            }}
+          >
+            <PageContent page={page} />
+          </ScrollView>
+        </>
+      )}
     </Animated.View>
   );
 }
+
+/* ---------- Notifications screen ---------- */
+
+const DELETE_WIDTH = 80;
+// Lets the Android back button step out of Settings or History first
+let handlePageBack: (() => boolean) | null = null;
+
+type RowProps = {
+  item: AppNotification;
+  unread: boolean;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  onPress: () => void;
+  onDelete: () => void;
+};
+
+// Swipe left to reveal the bin; swipe most of the way to delete at once
+function NotificationRow(props: RowProps) {
+  const { item, unread, isOpen } = props;
+  const x = useRef(new Animated.Value(0)).current;
+  const start = useRef(0);
+  const width = useRef(0);
+  const swiped = useRef(false); // a drag must not also count as a tap
+  // The responder is created once, so it reads the latest props through a ref
+  const latest = useRef(props);
+  latest.current = props;
+
+  const slideTo = (toValue: number) =>
+    Animated.spring(x, {
+      toValue,
+      bounciness: 0,
+      speed: 18,
+      useNativeDriver: true,
+    }).start();
+
+  const remove = () =>
+    Animated.timing(x, {
+      toValue: -width.current,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => latest.current.onDelete());
+
+  useEffect(() => {
+    if (!isOpen) slideTo(0);
+  }, [isOpen]);
+
+  const settle = (position: number, velocity: number) => {
+    if (position < -width.current * 0.55) return remove();
+    const open =
+      velocity < -0.4 || (velocity <= 0.4 && position < -DELETE_WIDTH / 2);
+    slideTo(open ? -DELETE_WIDTH : 0);
+    latest.current.onOpenChange(open);
+  };
+
+  const responder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_, { dx, dy }) =>
+        Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.5,
+      onPanResponderGrant: () => {
+        swiped.current = true;
+        start.current = latest.current.isOpen ? -DELETE_WIDTH : 0;
+      },
+      onPanResponderMove: (_, { dx }) =>
+        x.setValue(Math.min(0, start.current + dx)),
+      onPanResponderRelease: (_, { dx, vx }) =>
+        settle(Math.min(0, start.current + dx), vx),
+      onPanResponderTerminate: () =>
+        slideTo(latest.current.isOpen ? -DELETE_WIDTH : 0),
+      // Keep the swipe even if the list wants to scroll
+      onPanResponderTerminationRequest: () => false,
+    }),
+  ).current;
+
+  return (
+    <View
+      style={n.row}
+      onLayout={(e) => (width.current = e.nativeEvent.layout.width)}
+    >
+      <Animated.View
+        style={[
+          n.behind,
+          {
+            opacity: x.interpolate({
+              inputRange: [-8, 0],
+              outputRange: [1, 0],
+              extrapolate: "clamp",
+            }),
+          },
+        ]}
+      >
+        <Pressable
+          onPress={remove}
+          style={n.bin}
+          accessibilityRole="button"
+          accessibilityLabel={`Delete ${item.title}`}
+        >
+          <Ionicons name="trash-outline" size={24} color="#FFFFFF" />
+        </Pressable>
+      </Animated.View>
+
+      <Animated.View
+        {...responder.panHandlers}
+        style={{ transform: [{ translateX: x }] }}
+      >
+        <Pressable
+          onPressIn={() => (swiped.current = false)}
+          onPress={() => {
+            if (swiped.current) return;
+            if (isOpen) props.onOpenChange(false);
+            else props.onPress();
+          }}
+          style={n.card}
+          accessibilityRole="button"
+          accessibilityLabel={`${unread ? "Unread. " : ""}${item.title}. ${item.message}`}
+          accessibilityActions={[{ name: "delete", label: "Delete" }]}
+          onAccessibilityAction={(e) =>
+            e.nativeEvent.actionName === "delete" && remove()
+          }
+        >
+          <View style={n.avatar}>
+            <Text style={n.avatarText}>C.</Text>
+          </View>
+          <View style={n.body}>
+            <View style={n.titleLine}>
+              <Text style={n.title} numberOfLines={1}>
+                {item.title}
+              </Text>
+              <Text style={n.date}>{item.date}</Text>
+              <View style={[n.dot, !unread && n.dotRead]} />
+            </View>
+            <Text style={n.message}>{item.message}</Text>
+          </View>
+        </Pressable>
+      </Animated.View>
+    </View>
+  );
+}
+
+function HistoryLink({ onPress }: { onPress: () => void }) {
+  return (
+    <View style={n.footer}>
+      <Text style={n.footerText}>Missing notifications?</Text>
+      <Pressable onPress={onPress} hitSlop={10} accessibilityRole="link">
+        <Text style={n.link}>Go to historical notifications.</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+// Original artwork built from icons: an inbox inside two soft rings
+function EmptyArt() {
+  return (
+    <View style={n.ringOuter}>
+      <View style={n.ringInner}>
+        <Ionicons name="mail-open-outline" size={52} color={ACCENT} />
+      </View>
+      <View style={n.check}>
+        <Ionicons name="checkmark" size={20} color="#1A0B2E" />
+      </View>
+    </View>
+  );
+}
+
+function NotificationsScreen({ onBack }: { onBack: () => void }) {
+  const insets = useSafeAreaInsets();
+  const { items, history, read, unread, muted, tipSeen } = useNotifications();
+  const [view, setView] = useState<"list" | "settings" | "history">("list");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [undoId, setUndoId] = useState<string | null>(null);
+
+  useEffect(() => {
+    handlePageBack = () => {
+      if (view === "list") return false;
+      setView("list");
+      return true;
+    };
+    return () => {
+      handlePageBack = null;
+    };
+  }, [view]);
+
+  useEffect(() => {
+    if (!undoId) return;
+    const timer = setTimeout(() => setUndoId(null), 4000);
+    return () => clearTimeout(timer);
+  }, [undoId]);
+
+  const openSettings = () => {
+    setStore({ tipSeen: true });
+    setView("settings");
+  };
+
+  const heading =
+    view === "list"
+      ? "Notifications"
+      : view === "settings"
+        ? "Settings"
+        : "History";
+
+  return (
+    <View style={n.screen}>
+      <View style={n.header}>
+        <Pressable
+          onPress={() => (view === "list" ? onBack() : setView("list"))}
+          style={n.headerButton}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+        >
+          <Ionicons name="arrow-undo-outline" size={24} color="#FFFFFF" />
+        </Pressable>
+        <Text style={n.heading} accessibilityRole="header">
+          {heading}
+        </Text>
+        {view === "list" ? (
+          <Pressable
+            onPress={openSettings}
+            style={n.headerButton}
+            accessibilityRole="button"
+            accessibilityLabel="Notification settings"
+          >
+            <Ionicons name="settings-outline" size={24} color="#FFFFFF" />
+          </Pressable>
+        ) : (
+          <View style={n.headerButton} />
+        )}
+      </View>
+
+      {view === "list" && !tipSeen ? (
+        <Pressable
+          onPress={() => setStore({ tipSeen: true })}
+          style={n.tip}
+          accessibilityHint="Dismisses this tip"
+        >
+          <View style={n.tipArrow} />
+          <Text style={n.tipText}>Customize your notifications!</Text>
+        </Pressable>
+      ) : null}
+
+      <ScrollView
+        contentContainerStyle={[
+          n.content,
+          { paddingBottom: insets.bottom + 96 },
+        ]}
+      >
+        {view === "list" && items.length === 0 ? (
+          <View style={n.empty}>
+            <EmptyArt />
+            <Text style={n.emptyTitle}>No notifications yet</Text>
+            <Text style={n.emptyText}>
+              Your notifications will appear here once you've received them.
+            </Text>
+            <HistoryLink onPress={() => setView("history")} />
+          </View>
+        ) : null}
+
+        {view === "list" && items.length > 0 ? (
+          <>
+            <View style={n.sectionLine}>
+              <Text style={n.section}>Previously</Text>
+              {unread > 0 ? (
+                <Pressable
+                  onPress={() => markRead(items.map((i) => i.id))}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                >
+                  <Text style={n.link}>Mark all as read</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            {items.map((item) => (
+              <NotificationRow
+                key={item.id}
+                item={item}
+                unread={!read.includes(item.id)}
+                isOpen={openId === item.id}
+                onOpenChange={(open) =>
+                  setOpenId((current) =>
+                    open ? item.id : current === item.id ? null : current,
+                  )
+                }
+                onPress={() => markRead([item.id])}
+                onDelete={() => {
+                  removeNotification(item.id);
+                  setUndoId(item.id);
+                  setOpenId(null);
+                }}
+              />
+            ))}
+            <HistoryLink onPress={() => setView("history")} />
+          </>
+        ) : null}
+
+        {view === "settings"
+          ? CATEGORIES.map((category) => (
+              <View key={category.id} style={[n.card, n.setting]}>
+                <View style={n.body}>
+                  <Text style={n.title}>{category.label}</Text>
+                  <Text style={n.message}>{category.hint}</Text>
+                </View>
+                <Switch
+                  value={!muted.includes(category.id)}
+                  onValueChange={(on) => setMuted(category.id, !on)}
+                  trackColor={{ false: "#3A3346", true: ACCENT }}
+                  thumbColor="#FFFFFF"
+                  ios_backgroundColor="#3A3346"
+                  accessibilityLabel={category.label}
+                />
+              </View>
+            ))
+          : null}
+
+        {view === "history" && history.length === 0 ? (
+          <Text style={[n.emptyText, n.historyEmpty]}>
+            Deleted notifications will appear here.
+          </Text>
+        ) : null}
+
+        {view === "history"
+          ? history.map((item) => (
+              <View key={item.id} style={[n.card, n.setting]}>
+                <View style={n.body}>
+                  <Text style={n.title}>{item.title}</Text>
+                  <Text style={n.message}>{item.date}</Text>
+                </View>
+                <Pressable
+                  onPress={() => restoreNotification(item.id)}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                >
+                  <Text style={n.link}>Restore</Text>
+                </Pressable>
+              </View>
+            ))
+          : null}
+      </ScrollView>
+
+      {undoId && view === "list" ? (
+        <View
+          style={[n.snackbar, { bottom: insets.bottom + 16 }]}
+          accessibilityLiveRegion="polite"
+        >
+          <Text style={n.snackbarText}>Notification deleted</Text>
+          <Pressable
+            onPress={() => {
+              restoreNotification(undoId);
+              setUndoId(null);
+            }}
+            hitSlop={12}
+            accessibilityRole="button"
+          >
+            <Text style={n.undo}>Undo</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const n = StyleSheet.create({
+  screen: { flex: 1 },
+  header: {
+    height: 56,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+  },
+  headerButton: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heading: {
+    ...BOLD,
+    flex: 1,
+    textAlign: "center",
+    fontSize: 18,
+    color: "#FFFFFF",
+  },
+  tip: {
+    alignSelf: "flex-end",
+    marginRight: 16,
+    marginBottom: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: ACCENT,
+  },
+  tipArrow: {
+    position: "absolute",
+    top: -4,
+    right: 10,
+    width: 12,
+    height: 12,
+    backgroundColor: ACCENT,
+    transform: [{ rotate: "45deg" }],
+  },
+  tipText: { ...MEDIUM, fontSize: 13, color: "#1A0B2E" },
+  content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 8, gap: 10 },
+  sectionLine: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  section: { ...MEDIUM, fontSize: 14, color: "rgba(255,255,255,0.7)" },
+  row: { borderRadius: 16, overflow: "hidden" },
+  behind: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "#DC2626",
+    alignItems: "flex-end",
+  },
+  bin: {
+    width: DELETE_WIDTH,
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  card: {
+    flexDirection: "row",
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: "#1A1524",
+  },
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: ACCENT,
+  },
+  avatarText: { ...BOLD, fontSize: 16, color: "#1A0B2E" },
+  body: { flex: 1, marginLeft: 12 },
+  titleLine: { flexDirection: "row", alignItems: "center" },
+  title: {
+    ...BOLD,
+    flexShrink: 1,
+    flexGrow: 1,
+    fontSize: 13,
+    color: "#FFFFFF",
+  },
+  date: {
+    ...MEDIUM,
+    marginLeft: 8,
+    fontSize: 11,
+    color: "rgba(255,255,255,0.5)",
+  },
+  dot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginLeft: 8,
+    backgroundColor: ACCENT,
+  },
+  dotRead: { backgroundColor: "transparent" },
+  message: {
+    ...MEDIUM,
+    marginTop: 4,
+    fontSize: 12,
+    lineHeight: 18,
+    color: "rgba(255,255,255,0.65)",
+  },
+  setting: { alignItems: "center", paddingLeft: 2 },
+  footer: { alignItems: "center", marginTop: 20 },
+  footerText: {
+    ...MEDIUM,
+    fontSize: 13,
+    color: "rgba(255,255,255,0.7)",
+    marginBottom: 4,
+  },
+  link: { ...MEDIUM, fontSize: 13, color: ACCENT },
+  empty: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 20,
+    paddingBottom: 40,
+  },
+  ringOuter: {
+    width: 148,
+    height: 148,
+    borderRadius: 74,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(185,116,255,0.08)",
+  },
+  ringInner: {
+    width: 108,
+    height: 108,
+    borderRadius: 54,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#241640",
+  },
+  check: {
+    position: "absolute",
+    top: 20,
+    right: 18,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: ACCENT,
+  },
+  emptyTitle: {
+    ...BOLD,
+    marginTop: 24,
+    fontSize: 21,
+    color: "#FFFFFF",
+    textAlign: "center",
+  },
+  emptyText: {
+    ...MEDIUM,
+    marginTop: 8,
+    fontSize: 13,
+    lineHeight: 20,
+    color: "rgba(255,255,255,0.65)",
+    textAlign: "center",
+  },
+  historyEmpty: { marginTop: 40 },
+  snackbar: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: 16,
+    borderRadius: 14,
+    backgroundColor: "#3B1A6B",
+  },
+  snackbarText: { ...MEDIUM, fontSize: 13, color: "#FFFFFF" },
+  undo: { ...BOLD, fontSize: 13, color: "#D9B3FF" },
+});
 
 /* ---------- Side menu ---------- */
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 
-type MenuItem = { label: string; icon: IconName; route?: string; page?: PageName };
+type MenuItem = {
+  label: string;
+  icon: IconName;
+  route?: string;
+  page?: PageName;
+};
 
 // `route` values must match the tab names in MainTabs
 const GROUPS: { title: string; items: MenuItem[] }[] = [
@@ -254,7 +887,11 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
       { label: "Search", icon: "search-outline", route: "Search" },
       { label: "Events", icon: "ticket-outline", route: "Events" },
       { label: "Profile", icon: "person-outline", route: "Profile" },
-      { label: "Notifications", icon: "notifications-outline", page: "Notifications" },
+      {
+        label: "Notifications",
+        icon: "notifications-outline",
+        page: "Notifications",
+      },
     ],
   },
   {
@@ -287,7 +924,9 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
   const [page, setPage] = useState<PageName | null>(null);
   const { user, signOut } = useAuth();
   const navigation = useNavigation<any>();
-  const currentRoute = useNavigationState((state) => state.routes[state.index]?.name);
+  const currentRoute = useNavigationState(
+    (state) => state.routes[state.index]?.name,
+  );
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const panelWidth = Math.min(width * 0.82, 320);
@@ -337,12 +976,14 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
   // Swipe left on the panel to close
   const responder = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, { dx, dy }) => dx < -10 && Math.abs(dx) > Math.abs(dy),
+      onMoveShouldSetPanResponder: (_, { dx, dy }) =>
+        dx < -10 && Math.abs(dx) > Math.abs(dy),
       onPanResponderMove: (_, { dx }) => {
         progress.setValue(1 + Math.min(dx, 0) / swipe.current.width);
       },
       onPanResponderRelease: (_, { dx, vx }) => {
-        if (dx < -swipe.current.width * 0.35 || vx < -0.6) swipe.current.close();
+        if (dx < -swipe.current.width * 0.35 || vx < -0.6)
+          swipe.current.close();
         else animate(1);
       },
       onPanResponderTerminate: () => animate(1),
@@ -369,7 +1010,10 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
     }
   };
 
-  const translateX = progress.interpolate({ inputRange: [0, 1], outputRange: [-panelWidth, 0] });
+  const translateX = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-panelWidth, 0],
+  });
   const fill = StyleSheet.absoluteFill;
 
   return (
@@ -380,13 +1024,18 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
       animationType="none"
       onRequestClose={() => {
         if (confirming) cancelSignOut();
-        else if (page) leavePage();
-        else close();
+        else if (page) {
+          if (!handlePageBack?.()) leavePage();
+        } else close();
       }}
     >
       {/* Dimmed page: tap to close */}
       <Animated.View style={[fill, { opacity: progress }]}>
-        <Pressable style={[fill, { backgroundColor: "rgba(0,0,0,0.65)" }]} onPress={() => close()} accessibilityLabel="Close menu" />
+        <Pressable
+          style={[fill, { backgroundColor: "rgba(0,0,0,0.65)" }]}
+          onPress={() => close()}
+          accessibilityLabel="Close menu"
+        />
       </Animated.View>
 
       <Animated.View
@@ -406,7 +1055,10 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
         }}
       >
         {/* Profile */}
-        <LinearGradient colors={["#3B1A6B", "#0D0A14"]} style={{ paddingTop: insets.top + 16 }}>
+        <LinearGradient
+          colors={["#3B1A6B", "#0D0A14"]}
+          style={{ paddingTop: insets.top + 16 }}
+        >
           <View className="px-5 pb-4">
             <View className="flex-row items-start justify-between">
               <View className="h-16 w-16 items-center justify-center rounded-full border-2 border-[#B974FF] bg-[#1A1524]">
@@ -424,11 +1076,19 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
                 <Ionicons name="close" size={20} color="#FFFFFF" />
               </Pressable>
             </View>
-            <Text style={BOLD} numberOfLines={1} className="mt-3 text-lg text-white">
+            <Text
+              style={BOLD}
+              numberOfLines={1}
+              className="mt-3 text-lg text-white"
+            >
               {user?.name ?? "Guest"}
             </Text>
             {user?.email ? (
-              <Text style={MEDIUM} numberOfLines={1} className="text-xs text-white/60">
+              <Text
+                style={MEDIUM}
+                numberOfLines={1}
+                className="text-xs text-white/60"
+              >
                 {user.email}
               </Text>
             ) : null}
@@ -436,7 +1096,10 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
         </LinearGradient>
 
         {/* Menu */}
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 12 }}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 12 }}
+        >
           {GROUPS.map((group, groupIndex) => (
             <View key={group.title} className="mt-3">
               <Text style={MEDIUM} className="mb-1 px-3 text-xs text-white/40">
@@ -447,18 +1110,33 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
                 // Each row slides in slightly after the one above it
                 const order = groupIndex * GROUPS[0].items.length + itemIndex;
                 const start = 0.2 + order * 0.05;
-                const range = { inputRange: [0, start, 1], extrapolate: "clamp" as const };
+                const range = {
+                  inputRange: [0, start, 1],
+                  extrapolate: "clamp" as const,
+                };
 
                 return (
                   <Animated.View
                     key={item.label}
                     style={{
-                      opacity: progress.interpolate({ ...range, outputRange: [0, 0, 1] }),
-                      transform: [{ translateX: progress.interpolate({ ...range, outputRange: [-24, -24, 0] }) }],
+                      opacity: progress.interpolate({
+                        ...range,
+                        outputRange: [0, 0, 1],
+                      }),
+                      transform: [
+                        {
+                          translateX: progress.interpolate({
+                            ...range,
+                            outputRange: [-24, -24, 0],
+                          }),
+                        },
+                      ],
                     }}
                   >
                     <Pressable
-                      onPress={() => (item.page ? setPage(item.page) : goTo(item.route!))}
+                      onPress={() =>
+                        item.page ? setPage(item.page) : goTo(item.route!)
+                      }
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
                       className={`h-12 flex-row items-center rounded-2xl px-3 active:bg-white/5 ${
@@ -470,9 +1148,16 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
                           active ? "bg-[#B974FF]" : "bg-[#1A1524]"
                         }`}
                       >
-                        <Ionicons name={item.icon} size={18} color={active ? "#1A0B2E" : ACCENT} />
+                        <Ionicons
+                          name={item.icon}
+                          size={18}
+                          color={active ? "#1A0B2E" : ACCENT}
+                        />
                       </View>
-                      <Text style={active ? BOLD : MEDIUM} className="ml-3 flex-1 text-sm text-white">
+                      <Text
+                        style={active ? BOLD : MEDIUM}
+                        className="ml-3 flex-1 text-sm text-white"
+                      >
                         {item.label}
                       </Text>
                       {item.page === "Notifications" && unread > 0 ? (
@@ -482,7 +1167,11 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
                           </Text>
                         </View>
                       ) : item.page ? (
-                        <Ionicons name="chevron-forward" size={16} color="#6B7280" />
+                        <Ionicons
+                          name="chevron-forward"
+                          size={16}
+                          color="#6B7280"
+                        />
                       ) : null}
                     </Pressable>
                   </Animated.View>
@@ -512,12 +1201,23 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
       {/* Confirmation. Drawn inside this Modal because stacked modals misbehave on iOS */}
       {confirming ? (
         <View style={fill} className="items-center justify-center px-8">
-          <Pressable style={fill} className="bg-black/70" onPress={cancelSignOut} accessibilityLabel="Cancel" />
-          <View accessibilityViewIsModal className="w-full max-w-[360px] rounded-3xl border border-white/10 bg-[#1A1524] p-5">
+          <Pressable
+            style={fill}
+            className="bg-black/70"
+            onPress={cancelSignOut}
+            accessibilityLabel="Cancel"
+          />
+          <View
+            accessibilityViewIsModal
+            className="w-full max-w-[360px] rounded-3xl border border-white/10 bg-[#1A1524] p-5"
+          >
             <Text style={BOLD} className="text-lg text-white">
               Log out?
             </Text>
-            <Text style={MEDIUM} className="mt-1 text-sm leading-6 text-white/60">
+            <Text
+              style={MEDIUM}
+              className="mt-1 text-sm leading-6 text-white/60"
+            >
               You'll need to sign in again to continue.
             </Text>
             {error ? (
@@ -590,7 +1290,9 @@ export default function AppHeader() {
           onPress={() => setOpen("notifications")}
           hitSlop={10}
           accessibilityRole="button"
-          accessibilityLabel={unread ? `Notifications, ${unread} unread` : "Notifications"}
+          accessibilityLabel={
+            unread ? `Notifications, ${unread} unread` : "Notifications"
+          }
         >
           <Ionicons name="notifications-outline" size={24} color="#FFFFFF" />
           {unread > 0 && <View style={styles.badge} />}

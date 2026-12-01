@@ -59,7 +59,14 @@ type StatCardProps = (typeof STATS)[number] & {
   active: boolean;
 };
 
-function StatCard({ value, suffix, label, icon, index, active }: StatCardProps) {
+function StatCard({
+  value,
+  suffix,
+  label,
+  icon,
+  index,
+  active,
+}: StatCardProps) {
   const delay = 100 + index * 80;
   const count = useCountUp(value, 1500, delay, active);
 
@@ -102,7 +109,7 @@ export const Conference = () => {
   const itemWidth = width >= 1024 ? "w-1/6" : "w-1/3";
 
   return (
-    <View onLayout={onLayout} className="w-full">
+    <View onLayout={onLayout} className="w-full pb-20">
       {/* Same header style as the other home sections */}
       <View className="mb-1.5 mt-6 px-5">
         <Text style={BOLD} className="text-lg text-white">
@@ -115,7 +122,7 @@ export const Conference = () => {
 
       <View className="flex-row flex-wrap px-2.5">
         {STATS.map((stat, index) => (
-          <View key={stat.label} className={`${itemWidth} p-1.5`}>
+          <View key={stat.label} className={`${itemWidth} p-1.5 `}>
             <StatCard {...stat} index={index} active={revealed} />
           </View>
         ))}

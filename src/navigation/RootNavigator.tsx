@@ -4,7 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { NavigationContainer } from "@react-navigation/native";
 import AuthStack from "./AuthStack";
 import MainTabs from "./MainTabs";
-import GetStartedScreen from "../screens/onboarding/GetStartedScreen";
+//import GetStartedScreen from "../screens/onboarding/GetStartedScreen";
 import { useAuth } from "../hooks/useAuth";
 
 // Not removed on sign out, so Get Started only shows once
@@ -35,9 +35,13 @@ export default function RootNavigator() {
     );
   }
 
-  if (!user && !onboarded) {
+  /*   if (!user && !onboarded) {
     return <GetStartedScreen onDone={finishOnboarding} />;
   }
-
-  return <NavigationContainer>{user ? <MainTabs /> : <AuthStack />}</NavigationContainer>;
+ */
+  return (
+    <NavigationContainer>
+      {user ? <MainTabs /> : <AuthStack />}
+    </NavigationContainer>
+  );
 }
