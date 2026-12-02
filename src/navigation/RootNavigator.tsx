@@ -1,9 +1,10 @@
 import React from "react";
 import { ActivityIndicator, View } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
+
+import { useAuth } from "../hooks/useAuth";
 import AuthStack from "./AuthStack";
 import MainTabs from "./MainTabs";
-import { useAuth } from "../hooks/useAuth";
 
 export default function RootNavigator() {
   const { user, loading } = useAuth();

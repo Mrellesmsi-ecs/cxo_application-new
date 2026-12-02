@@ -1,5 +1,4 @@
-import React, { useCallback, useState } from "react";
-import { ActivityIndicator, Linking, Modal, Pressable, Text, View } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,6 +7,17 @@ import Layout from "../../components/layout/Layout";
 import FadeInView from "../../components/common/FadeInView";
 import { useAuth } from "../../hooks/useAuth";
 import { SESSIONS, formatStart } from "../../storage/Session";
+
+import {
+  ActivityIndicator,
+  Image,
+  Linking,
+  Modal,
+  Pressable,
+  Text,
+  View,
+} from "react-native";
+import { getEventPass } from "../../services/api";
 
 const ACCENT = "#B974FF";
 const DANGER = "#F87171";
@@ -28,7 +38,13 @@ function getInitials(name?: string) {
   return (first + last).toUpperCase() || "?";
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
   return (
     <View className="mt-6 px-4">
       <Text style={MEDIUM} className="mb-2 px-1 text-sm text-white/60">
@@ -65,12 +81,18 @@ function Row({ icon, label, value, onPress, first }: RowProps) {
           {label}
         </Text>
         {value ? (
-          <Text style={MEDIUM} numberOfLines={1} className="text-xs text-white/50">
+          <Text
+            style={MEDIUM}
+            numberOfLines={1}
+            className="text-xs text-white/50"
+          >
             {value}
           </Text>
         ) : null}
       </View>
-      {onPress ? <Ionicons name="chevron-forward" size={16} color="#6B7280" /> : null}
+      {onPress ? (
+        <Ionicons name="chevron-forward" size={16} color="#6B7280" />
+      ) : null}
     </Pressable>
   );
 }
@@ -83,11 +105,23 @@ type ConfirmProps = {
   onConfirm: () => void;
 };
 
-function SignOutDialog({ visible, busy, error, onCancel, onConfirm }: ConfirmProps) {
+function SignOutDialog({
+  visible,
+  busy,
+  error,
+  onCancel,
+  onConfirm,
+}: ConfirmProps) {
   const cancel = busy ? () => {} : onCancel;
 
   return (
-    <Modal transparent visible={visible} animationType="fade" statusBarTranslucent onRequestClose={cancel}>
+    <Modal
+      transparent
+      visible={visible}
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={cancel}
+    >
       <View className="flex-1 items-center justify-center px-8">
         <Pressable
           onPress={cancel}
@@ -103,7 +137,8 @@ function SignOutDialog({ visible, busy, error, onCancel, onConfirm }: ConfirmPro
             Sign out?
           </Text>
           <Text style={MEDIUM} className="mt-1 text-sm leading-6 text-white/60">
-            You'll need to sign in again. Your saved sessions stay on this phone.
+            You'll need to sign in again. Your saved sessions stay on this
+            phone.
           </Text>
           {error ? (
             <Text style={MEDIUM} className="mt-2 text-sm text-[#F87171]">
@@ -150,8 +185,29 @@ export default function ProfileScreen() {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
+  const [pass, setPass] = useState<string | undefined>(user?.qrCode);
+  const [passLoading, setPassLoading] = useState(false);
+  const [passError, setPassError] = useState<string | null>(null);
   // Re-read saved sessions every time this tab is opened
+
+  useEffect(() => {
+    if (user?.qrCode) setPass(user.qrCode);
+  }, [user?.qrCode]);
+
+  // Use the QR from login whenever it's available
+  const loadPass = useCallback(async () => {
+    if (!user?.token || !user?.id) return;
+    setPassLoading(true);
+    setPassError(null);
+    try {
+      setPass(await getEventPass(user.token, user.id));
+    } catch (e) {
+      setPassError((e as Error).message);
+    } finally {
+      setPassLoading(false);
+    }
+  }, [user?.token, user?.id]);
+
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -160,12 +216,12 @@ export default function ProfileScreen() {
           if (active) setSavedIds(raw ? (JSON.parse(raw).saved ?? []) : []);
         })
         .catch((e) => console.warn("Could not load saved sessions", e));
+      loadPass();
       return () => {
         active = false;
       };
-    }, []),
+    }, [loadPass]),
   );
-
   const saved = SESSIONS.filter((s) => savedIds.includes(s.id)).sort(
     (a, b) => Date.parse(a.start) - Date.parse(b.start),
   );
@@ -220,25 +276,49 @@ export default function ProfileScreen() {
 
         <Section title="Event pass">
           <View className="items-center px-4 py-5">
-            {/* White border keeps the code easy to scan */}
-            <View
-              accessible
-              accessibilityLabel="Sample QR code"
-              className="rounded-2xl bg-white p-4"
-            >
-              <QRCode value={SAMPLE_QR} size={180} color="#000000" backgroundColor="#FFFFFF" />
-            </View>
+            {user?.qrCode || user?.id ? (
+              <View
+                accessible
+                accessibilityLabel="Your event pass QR code"
+                className="rounded-2xl bg-white p-4"
+              >
+                {user?.qrCode ? (
+                  <Image
+                    source={{ uri: user.qrCode }}
+                    style={{ width: 180, height: 180 }}
+                    resizeMode="contain"
+                  />
+                ) : (
+                  <QRCode
+                    value={user!.id}
+                    size={180}
+                    color="#000000"
+                    backgroundColor="#FFFFFF"
+                  />
+                )}
+              </View>
+            ) : (
+              <View className="h-[212px] w-[212px] items-center justify-center rounded-2xl bg-white/5">
+                <Text style={MEDIUM} className="text-sm text-white/50">
+                  Pass unavailable
+                </Text>
+              </View>
+            )}
             <Text style={BOLD} className="mt-3 text-sm text-white">
-              Sample pass
+              {user?.name}
             </Text>
             <Text style={MEDIUM} className="text-xs text-white/50">
-              Not valid for entry
+              Show this at check-in
             </Text>
           </View>
         </Section>
-
         <Section title="Account">
-          <Row first icon="mail-outline" label="Email" value={user?.email ?? "Not provided"} />
+          <Row
+            first
+            icon="mail-outline"
+            label="Email"
+            value={user?.email ?? "Not provided"}
+          />
         </Section>
 
         <Section title={`My schedule (${saved.length})`}>
