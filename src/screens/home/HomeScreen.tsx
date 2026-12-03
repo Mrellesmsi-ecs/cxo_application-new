@@ -30,6 +30,8 @@ import {
   getStatus,
   useNow,
 } from "../../storage/Session";
+import { useAuth } from "../../hooks/useAuth";
+import Agenda from "./Agenda";
 
 const ACCENT = "#B974FF";
 const MEDIUM = { fontFamily: "Poppins_500Medium" };
@@ -119,6 +121,7 @@ function Heart({ saved, onPress }: { saved: boolean; onPress: () => void }) {
 export default function HomeScreen() {
   // ---- ALL hooks first, no returns above this block ----
   const { width } = useWindowDimensions();
+  const { user } = useAuth();
   const [fontsLoaded] = useFonts({ Poppins_500Medium, Poppins_700Bold });
   const [minTimePassed, setMinTimePassed] = useState(false);
   const [category, setCategory] = useState("Agenda");
@@ -390,12 +393,14 @@ export default function HomeScreen() {
           />
         )}
       </View>
-
+      <FadeInView delay={200}>
+        <Agenda />
+      </FadeInView>
       <FadeInView delay={200}>
         <Speakers />
       </FadeInView>
 
-      <Sponsors />
+      <Sponsors eventId="cxo-2026" token={user?.token} />
       <Conference />
 
       <SessionSheet

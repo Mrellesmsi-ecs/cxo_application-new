@@ -1,46 +1,65 @@
-import React, { useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
 import {
+  ActivityIndicator,
+  Animated,
   Image,
-  ImageSourcePropType,
   Pressable,
   ScrollView,
   Text,
   View,
 } from "react-native";
+
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 
-// ---------- Types & data ----------
+import { getBrands, BrandDto, SponsorTier } from "../../services/api";
 
-const TIERS = ["Platinum", "Gold", "Silver", "Bronze", "Exhibitor"] as const;
-const FILTERS = ["All Sponsors", ...TIERS] as const;
+// --------------------------------------------------
+// CONSTANTS
+// --------------------------------------------------
 
-// Same accent and fonts as the home screen
-const ACCENT = "#B974FF";
-const MEDIUM = { fontFamily: "Poppins_500Medium" };
-const BOLD = { fontFamily: "Poppins_700Bold" };
-
-export type SponsorTier = (typeof TIERS)[number];
-type SponsorFilter = (typeof FILTERS)[number];
-
-export type Sponsor = {
-  id: string;
-  name: string;
-  tier: SponsorTier;
-  /** e.g. require("../../assets/images/logo.png") or { uri: "https://..." } */
-  logo?: ImageSourcePropType;
-};
-
-// Placeholder data: replace with your real sponsors or API results
-const SAMPLE_SPONSORS: Sponsor[] = [
-  { id: "1", name: "Sample Sponsor A", tier: "Platinum" },
-  { id: "2", name: "Sample Sponsor B", tier: "Platinum" },
-  { id: "3", name: "Sample Sponsor C", tier: "Gold" },
-  { id: "4", name: "Sample Sponsor D", tier: "Silver" },
-  { id: "5", name: "Sample Sponsor E", tier: "Bronze" },
-  { id: "6", name: "Sample Sponsor F", tier: "Exhibitor" },
+const TIERS: SponsorTier[] = [
+  "Platinum",
+  "Gold",
+  "Silver",
+  "Bronze",
+  "Exhibitor",
 ];
 
-// ---------- Filter chips ----------
+const FILTERS = ["All Sponsors", ...TIERS] as const;
+
+type SponsorFilter = (typeof FILTERS)[number];
+
+export type Sponsor = BrandDto;
+
+type SponsorsProps = {
+  eventId?: string | number;
+  token?: string;
+  sponsors?: Sponsor[];
+};
+
+const PAGE_SIZE = 10;
+const EXPAND_DELAY = 900;
+
+const ACCENT = "#B974FF";
+
+const FONT = {
+  regular: "Poppins_400Regular",
+  medium: "Poppins_500Medium",
+  semibold: "Poppins_600SemiBold",
+  bold: "Poppins_700Bold",
+};
+
+// --------------------------------------------------
+// FILTER BUTTONS
+// --------------------------------------------------
 
 type FilterGroupProps = {
   selected: SponsorFilter;
@@ -52,21 +71,32 @@ function FilterGroup({ selected, onSelect }: FilterGroupProps) {
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
+      contentContainerStyle={{
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        gap: 8,
+      }}
     >
       {FILTERS.map((filter) => {
-        const active = filter === selected;
+        const active = selected === filter;
+
         return (
           <Pressable
             key={filter}
             onPress={() => onSelect(filter)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
-            className={`h-10 items-center justify-center rounded-2xl border px-4 active:opacity-70 ${
-              active ? "border-[#B974FF] bg-[#3B1A6B]" : "border-white/10 bg-[#1A1524]"
+            className={`rounded-full border px-4 py-2 ${
+              active
+                ? "border-purple-400 bg-purple-600"
+                : "border-white/10 bg-white/5"
             }`}
           >
-            <Text style={MEDIUM} className="text-xs text-white">
+            <Text
+              style={{
+                fontFamily: active ? FONT.semibold : FONT.medium,
+                fontSize: 11,
+                color: active ? "#FFFFFF" : "#B8B8C5",
+              }}
+            >
               {filter}
             </Text>
           </Pressable>
@@ -76,95 +106,479 @@ function FilterGroup({ selected, onSelect }: FilterGroupProps) {
   );
 }
 
-// ---------- Sponsor card ----------
+// --------------------------------------------------
+// SPONSOR CARD
+// --------------------------------------------------
 
-function SponsorCard({ name, tier, logo }: Sponsor) {
+type SponsorCardProps = {
+  sponsor: Sponsor;
+};
+
+function SponsorCard({ sponsor }: SponsorCardProps) {
   return (
-    <View className="w-1/2 p-1.5">
-      <View className="overflow-hidden rounded-2xl border border-white/10 bg-[#1A1524]">
-        <View className="h-24 items-center justify-center bg-[#3B1A6B] p-3">
-          {logo ? (
+    <View className="w-1/2 p-1">
+      <View className="h-32 overflow-hidden rounded-2xl border border-white/10 bg-white">
+        <View className="flex-1 items-center justify-center bg-white p-4">
+          {sponsor.logo ? (
             <Image
-              source={logo}
+              source={sponsor.logo}
               resizeMode="contain"
-              accessibilityLabel={name}
-              style={{ width: "100%", height: "100%" }}
+              accessibilityLabel={`${sponsor.name} logo`}
+              style={{
+                width: "100%",
+                height: "100%",
+              }}
             />
           ) : (
-            <Ionicons name="business-outline" size={36} color={ACCENT} />
+            <Ionicons name="business-outline" size={36} color="#999999" />
           )}
-        </View>
-        <View className="p-3">
-          <Text style={BOLD} numberOfLines={1} className="text-sm text-white">
-            {name}
-          </Text>
-          <View className="mt-1 flex-row items-center">
-            <Ionicons name="ribbon-outline" size={14} color={ACCENT} />
-            <Text style={MEDIUM} className="ml-2 text-xs text-white/70">
-              {tier}
-            </Text>
-          </View>
         </View>
       </View>
     </View>
   );
 }
 
-// ---------- Section ----------
+// --------------------------------------------------
+// ANIMATED SKELETON CARD
+// --------------------------------------------------
 
-type SponsorsProps = {
-  sponsors?: Sponsor[];
+function SponsorSkeletonCard() {
+  const opacity = useRef(new Animated.Value(0.4)).current;
+
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: 650,
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacity, {
+          toValue: 0.4,
+          duration: 650,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+
+    animation.start();
+
+    return () => {
+      animation.stop();
+    };
+  }, [opacity]);
+
+  return (
+    <View className="w-1/2 p-1.5">
+      <View className="h-32 overflow-hidden rounded-2xl border border-gray-100 bg-white">
+        <View className="flex-1 items-center justify-center bg-white p-4">
+          <Animated.View
+            style={{
+              opacity,
+              width: "75%",
+              height: "65%",
+              borderRadius: 12,
+              backgroundColor: "#EAEAEA",
+            }}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+// --------------------------------------------------
+// SKELETON GRID
+// --------------------------------------------------
+
+function SponsorSkeletonGrid() {
+  return (
+    <View className="flex-row flex-wrap">
+      {Array.from({ length: 10 }).map((_, index) => (
+        <SponsorSkeletonCard key={`skeleton-${index}`} />
+      ))}
+    </View>
+  );
+}
+
+// --------------------------------------------------
+// SEE MORE / SEE LESS BUTTON
+// --------------------------------------------------
+
+type ExpandButtonProps = {
+  expanded: boolean;
+  onPress: () => void;
 };
 
+function ExpandButton({ expanded, onPress }: ExpandButtonProps) {
+  return (
+    <View className="items-center pb-5 pt-4">
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={
+          expanded ? "See less sponsors" : "See more sponsors"
+        }
+        accessibilityState={{ expanded }}
+        style={({ pressed }) => ({
+          opacity: pressed ? 0.8 : 1,
+          transform: [{ scale: pressed ? 0.97 : 1 }],
+        })}
+      >
+        <LinearGradient
+          colors={["#6E36A8", "#4A237B", "#351A5B"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={{
+            minHeight: 36,
+            paddingHorizontal: 20,
+            borderRadius: 20,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            borderWidth: 1,
+            borderColor: "rgba(185,116,255,0.3)",
+          }}
+        >
+          <Text
+            style={{
+              fontFamily: FONT.medium,
+              fontSize: 11,
+              color: "#FFFFFF",
+            }}
+          >
+            {expanded ? "See Less" : "See More"}
+          </Text>
+
+          <Ionicons
+            name={expanded ? "chevron-up" : "chevron-down"}
+            size={13}
+            color="#FFFFFF"
+            style={{ marginLeft: 6 }}
+          />
+        </LinearGradient>
+      </Pressable>
+    </View>
+  );
+}
+
+// --------------------------------------------------
+// MAIN SPONSORS COMPONENT
+// --------------------------------------------------
+
 export default function Sponsors({
-  sponsors = SAMPLE_SPONSORS,
+  eventId,
+  token,
+  sponsors: initialSponsors,
 }: SponsorsProps) {
   const [selected, setSelected] = useState<SponsorFilter>("All Sponsors");
 
-  const visible = useMemo(
-    () =>
-      selected === "All Sponsors"
-        ? sponsors
-        : sponsors.filter((sponsor) => sponsor.tier === selected),
-    [selected, sponsors],
-  );
+  const [brands, setBrands] = useState<Sponsor[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [expanded, setExpanded] = useState(false);
+  const [isExpanding, setIsExpanding] = useState(false);
+
+  const [retryCount, setRetryCount] = useState(0);
+
+  const expandTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // ------------------------------------------------
+  // FETCH SPONSORS
+  // ------------------------------------------------
+
+  useEffect(() => {
+    let mounted = true;
+
+    const fetchSponsors = async () => {
+      if (initialSponsors) {
+        setBrands(initialSponsors);
+        setLoading(false);
+        setError(null);
+        setExpanded(false);
+        setIsExpanding(false);
+        return;
+      }
+
+      if (!eventId) {
+        setBrands([]);
+        setLoading(false);
+        setError("Event ID is required.");
+        return;
+      }
+
+      try {
+        setLoading(true);
+        setError(null);
+        setExpanded(false);
+        setIsExpanding(false);
+
+        const result = await getBrands(eventId, undefined, token);
+
+        if (mounted) {
+          setBrands(result);
+        }
+      } catch (err) {
+        console.error("Failed to fetch sponsors:", err);
+
+        if (mounted) {
+          setError("Unable to load sponsors. Please try again.");
+        }
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchSponsors();
+
+    return () => {
+      mounted = false;
+    };
+  }, [eventId, token, initialSponsors, retryCount]);
+
+  // ------------------------------------------------
+  // CLEAN UP EXPANSION TIMER
+  // ------------------------------------------------
+
+  useEffect(() => {
+    return () => {
+      if (expandTimeoutRef.current) {
+        clearTimeout(expandTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  // ------------------------------------------------
+  // SORT SPONSORS BY TIER
+  // ------------------------------------------------
+
+  const sortedSponsors = useMemo(() => {
+    return [...brands].sort((a, b) => {
+      const aIndex = TIERS.indexOf(a.tier as SponsorTier);
+      const bIndex = TIERS.indexOf(b.tier as SponsorTier);
+
+      const safeAIndex = aIndex === -1 ? TIERS.length : aIndex;
+      const safeBIndex = bIndex === -1 ? TIERS.length : bIndex;
+
+      return safeAIndex - safeBIndex;
+    });
+  }, [brands]);
+
+  // ------------------------------------------------
+  // FILTER SPONSORS
+  // ------------------------------------------------
+
+  const filteredSponsors = useMemo(() => {
+    if (selected === "All Sponsors") {
+      return sortedSponsors;
+    }
+
+    return sortedSponsors.filter((sponsor) => sponsor.tier === selected);
+  }, [sortedSponsors, selected]);
+
+  // ------------------------------------------------
+  // PAGINATION
+  // ------------------------------------------------
+
+  const visibleSponsors = expanded
+    ? filteredSponsors
+    : filteredSponsors.slice(0, PAGE_SIZE);
+
+  const hasMore = filteredSponsors.length > PAGE_SIZE;
+
+  // ------------------------------------------------
+  // FILTER HANDLER
+  // ------------------------------------------------
+
+  const handleFilterChange = useCallback((filter: SponsorFilter) => {
+    if (expandTimeoutRef.current) {
+      clearTimeout(expandTimeoutRef.current);
+      expandTimeoutRef.current = null;
+    }
+
+    setIsExpanding(false);
+    setExpanded(false);
+    setSelected(filter);
+  }, []);
+
+  // ------------------------------------------------
+  // SEE MORE / SEE LESS HANDLER
+  // ------------------------------------------------
+
+  const handleExpandToggle = useCallback(() => {
+    // Collapse immediately
+    if (expanded || isExpanding) {
+      if (expandTimeoutRef.current) {
+        clearTimeout(expandTimeoutRef.current);
+        expandTimeoutRef.current = null;
+      }
+
+      setExpanded(false);
+      setIsExpanding(false);
+      return;
+    }
+
+    // Show animated skeletons
+    setIsExpanding(true);
+
+    // Reveal all sponsors after 900ms
+    expandTimeoutRef.current = setTimeout(() => {
+      setExpanded(true);
+      setIsExpanding(false);
+      expandTimeoutRef.current = null;
+    }, EXPAND_DELAY);
+  }, [expanded, isExpanding]);
+
+  // ------------------------------------------------
+  // RETRY HANDLER
+  // ------------------------------------------------
+
+  const handleRetry = useCallback(() => {
+    setRetryCount((previous) => previous + 1);
+  }, []);
+
+  // ------------------------------------------------
+  // LOADING STATE
+  // ------------------------------------------------
+
+  if (loading) {
+    return (
+      <View className="items-center justify-center py-10">
+        <ActivityIndicator size="large" color={ACCENT} />
+
+        <Text
+          className="mt-3"
+          style={{
+            fontFamily: FONT.regular,
+            fontSize: 12,
+            color: "#B8B8C5",
+          }}
+        >
+          Loading sponsors...
+        </Text>
+      </View>
+    );
+  }
+
+  // ------------------------------------------------
+  // ERROR STATE
+  // ------------------------------------------------
+
+  if (error) {
+    return (
+      <View className="items-center justify-center px-6 py-10">
+        <Ionicons name="alert-circle-outline" size={34} color="#EF7777" />
+
+        <Text
+          className="mt-3 text-center"
+          style={{
+            fontFamily: FONT.medium,
+            fontSize: 13,
+            color: "#FFFFFF",
+          }}
+        >
+          {error}
+        </Text>
+
+        <Pressable
+          onPress={handleRetry}
+          className="mt-4 rounded-full bg-purple-600 px-5 py-2.5"
+        >
+          <Text
+            style={{
+              fontFamily: FONT.medium,
+              fontSize: 11,
+              color: "#FFFFFF",
+            }}
+          >
+            Try Again
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  // ------------------------------------------------
+  // EMPTY STATE
+  // ------------------------------------------------
+
+  if (brands.length === 0) {
+    return (
+      <View className="items-center justify-center py-10">
+        <Ionicons name="business-outline" size={36} color="#888899" />
+
+        <Text
+          className="mt-3"
+          style={{
+            fontFamily: FONT.regular,
+            fontSize: 12,
+            color: "#B8B8C5",
+          }}
+        >
+          No sponsors available yet.
+        </Text>
+      </View>
+    );
+  }
+
+  // ------------------------------------------------
+  // MAIN UI
+  // ------------------------------------------------
 
   return (
     <View className="w-full">
-      {/* Same header style as the other home sections */}
-      <View className="mb-3 mt-6 flex-row items-center justify-between px-5">
-        <Text style={BOLD} className="text-lg text-white">
-          Sponsors
-        </Text>
-        <Pressable
-          onPress={() => setSelected("All Sponsors")}
-          hitSlop={10}
-          className="flex-row items-center"
-        >
-          <Text style={MEDIUM} className="mr-1 text-sm text-[#B974FF]">
-            See All
+      {/* HEADER */}
+      <View className="flex-row items-center justify-between px-4 py-5">
+        <View>
+          <Text
+            style={{
+              fontFamily: FONT.bold,
+              fontSize: 18,
+              color: "#FFFFFF",
+            }}
+          >
+            Our Sponsors
           </Text>
-          <Ionicons name="chevron-forward" size={14} color={ACCENT} />
-        </Pressable>
+
+          <Text
+            style={{
+              fontFamily: FONT.regular,
+              fontSize: 11,
+              color: "#A5A5B5",
+              marginTop: 3,
+            }}
+          >
+            {filteredSponsors.length}{" "}
+            {filteredSponsors.length === 1 ? "Sponsor" : "Sponsors"}
+          </Text>
+        </View>
       </View>
 
-      <FilterGroup selected={selected} onSelect={setSelected} />
+      {/* FILTERS */}
+      <FilterGroup selected={selected} onSelect={handleFilterChange} />
 
-      <View className="mt-2 flex-row flex-wrap px-2.5">
-        {visible.length > 0 ? (
-          visible.map((sponsor) => (
-            <SponsorCard key={sponsor.id} {...sponsor} />
-          ))
-        ) : (
-          <View className="w-full p-1.5">
-            <View className="rounded-2xl border border-white/10 bg-[#1A1524] p-4">
-              <Text style={MEDIUM} className="text-center text-xs text-white/60">
-                No {selected} sponsors yet.
-              </Text>
-            </View>
-          </View>
-        )}
-      </View>
+      {/* SPONSOR GRID */}
+      {isExpanding ? (
+        <SponsorSkeletonGrid />
+      ) : (
+        <View className="flex-row flex-wrap">
+          {visibleSponsors.map((sponsor, index) => (
+            <SponsorCard
+              key={sponsor.id ?? `${sponsor.name}-${index}`}
+              sponsor={sponsor}
+            />
+          ))}
+        </View>
+      )}
+
+      {/* SEE MORE / SEE LESS */}
+      {hasMore && !isExpanding && (
+        <ExpandButton expanded={expanded} onPress={handleExpandToggle} />
+      )}
     </View>
   );
 }
