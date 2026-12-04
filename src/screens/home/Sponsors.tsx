@@ -352,6 +352,14 @@ export default function Sponsors({
     };
   }, []);
 
+  useEffect(() => {
+    // Wait 1 second before loading sponsors so it doesn't crash the dev server alongside other requests
+    const timer = setTimeout(() => {
+      // your fetch logic here
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, []);
+
   // ------------------------------------------------
   // SORT SPONSORS BY TIER
   // ------------------------------------------------

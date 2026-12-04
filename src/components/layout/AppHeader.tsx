@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
   useSyncExternalStore,
+  useContext,
 } from "react";
 import {
   ActivityIndicator,
@@ -22,7 +23,10 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { useNavigation, useNavigationState } from "@react-navigation/native";
+import {
+  NavigationContainerRefContext,
+  useNavigation,
+} from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -139,7 +143,15 @@ function useNotifications() {
 
 /* ---------- Conference pages ---------- */
 
-type PageName = "Notifications" | "Agenda" | "Speakers" | "Sponsors" | "Venue";
+type PageName =
+  | "Notifications"
+  | "Agenda"
+  | "Speakers"
+  | "Sponsors"
+  | "Venue"
+  | "Attendance"
+  | "Agenda Builder"
+  | "Exhibit Booth";
 
 // SAMPLE DATA: replace with your real sponsors
 const SPONSORS = [
@@ -255,6 +267,30 @@ function PageContent({ page }: { page: Exclude<PageName, "Notifications"> }) {
               `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(VENUE)}`,
             ).catch((e) => console.warn("Could not open maps", e))
           }
+        />
+      );
+    case "Attendance":
+      return (
+        <Card
+          icon="checkbox-outline"
+          title="My Attendance"
+          subtitle="Scan your QR code to time in or out."
+        />
+      );
+    case "Agenda Builder":
+      return (
+        <Card
+          icon="construct-outline"
+          title="Build Your Agenda"
+          subtitle="Pick the sessions you want to attend."
+        />
+      );
+    case "Exhibit Booth":
+      return (
+        <Card
+          icon="storefront-outline"
+          title="Exhibit Booth"
+          subtitle="Scan booths to collect points and visit sponsors."
         />
       );
   }
@@ -905,6 +941,17 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
   },
 ];
 
+// The new "Attendances" dropdown items
+const ATTENDANCE_ITEMS: MenuItem[] = [
+  { label: "Attendance", icon: "checkbox-outline", page: "Attendance" },
+  {
+    label: "Agenda Builder",
+    icon: "construct-outline",
+    page: "Agenda Builder",
+  },
+  { label: "Exhibit Booth", icon: "storefront-outline", page: "Exhibit Booth" },
+];
+
 function getInitials(name?: string) {
   const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
   const first = words[0]?.[0] ?? "";
@@ -923,13 +970,19 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
   const { unread } = useNotifications();
   const [page, setPage] = useState<PageName | null>(null);
   const { user, signOut } = useAuth();
-  const navigation = useNavigation<any>();
-  const currentRoute = useNavigationState(
-    (state) => state.routes[state.index]?.name,
-  );
+
+  // 🚨 FIX: Use NavigationContainerRefContext to safely get the route from outside the navigator
+  const rootNavigation = useContext(NavigationContainerRefContext);
+  const currentRoute = rootNavigation?.getCurrentRoute()?.name;
+
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const panelWidth = Math.min(width * 0.82, 320);
+
+  // Dropdown state for Attendances
+  const [isAttendanceOpen, setIsAttendanceOpen] = useState(false);
+  const attendanceHeight = useRef(new Animated.Value(0)).current;
+  const attendanceChevron = useRef(new Animated.Value(0)).current;
 
   const progress = useRef(new Animated.Value(0)).current; // 0 closed, 1 open
   const [confirming, setConfirming] = useState(false);
@@ -953,8 +1006,37 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
     setError("");
     setPage(initialPage);
     progress.setValue(0);
+
+    // Auto-expand attendances if we are opening a page inside it
+    const isAttendancePage =
+      initialPage &&
+      ["Attendance", "Agenda Builder", "Exhibit Booth"].includes(initialPage);
+    setIsAttendanceOpen(!!isAttendancePage);
+    attendanceHeight.setValue(isAttendancePage ? 168 : 0);
+    attendanceChevron.setValue(isAttendancePage ? 1 : 0);
+
     if (!initialPage) animate(1);
   }, [visible, initialPage]);
+
+  const toggleAttendance = () => {
+    const toValue = isAttendanceOpen ? 0 : 1;
+    setIsAttendanceOpen(!isAttendanceOpen);
+
+    Animated.parallel([
+      Animated.timing(attendanceHeight, {
+        toValue: toValue ? 156 : 0, // Height of 3 items
+        duration: 250,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }),
+      Animated.timing(attendanceChevron, {
+        toValue,
+        duration: 250,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
 
   const leavePage = () => {
     setPage(null);
@@ -990,7 +1072,9 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
     }),
   ).current;
 
-  const goTo = (route: string) => close(() => navigation.navigate(route));
+  // 🚨 FIX: Use rootNavigation here as well
+  const goTo = (route: string) =>
+    close(() => rootNavigation?.navigate(route as never));
 
   const cancelSignOut = () => {
     if (busy) return;
@@ -1015,6 +1099,11 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
     outputRange: [-panelWidth, 0],
   });
   const fill = StyleSheet.absoluteFill;
+
+  const rotateChevron = attendanceChevron.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "180deg"],
+  });
 
   return (
     <Modal
@@ -1179,6 +1268,51 @@ function AppDrawer({ visible, onClose, initialPage = null }: DrawerProps) {
               })}
             </View>
           ))}
+
+          {/* --- NEW ATTENDANCES GROUP --- */}
+          <View className="mt-3">
+            <Pressable
+              onPress={toggleAttendance}
+              className="h-12 flex-row items-center rounded-2xl px-3 active:bg-white/5"
+            >
+              <View className="h-9 w-9 items-center justify-center rounded-xl bg-[#1A1524]">
+                <Ionicons name="people-outline" size={18} color={ACCENT} />
+              </View>
+              <Text style={MEDIUM} className="ml-3 flex-1 text-sm text-white">
+                Attendances
+              </Text>
+              <Animated.View style={{ transform: [{ rotate: rotateChevron }] }}>
+                <Ionicons name="chevron-down" size={16} color="#6B7280" />
+              </Animated.View>
+            </Pressable>
+
+            {/* Dropdown Sub-items */}
+            <Animated.View
+              style={{ height: attendanceHeight, overflow: "hidden" }}
+            >
+              <View className="ml-6 border-l border-white/10 pl-3 pt-1">
+                {ATTENDANCE_ITEMS.map((item) => (
+                  <Pressable
+                    key={item.label}
+                    onPress={() => setPage(item.page!)}
+                    className="h-11 flex-row items-center rounded-xl px-3 active:bg-white/5"
+                  >
+                    <Ionicons
+                      name={item.icon}
+                      size={16}
+                      color="rgba(255,255,255,0.7)"
+                    />
+                    <Text
+                      style={MEDIUM}
+                      className="ml-3 text-[13px] text-white/90"
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </Animated.View>
+          </View>
         </ScrollView>
 
         {/* Log out */}

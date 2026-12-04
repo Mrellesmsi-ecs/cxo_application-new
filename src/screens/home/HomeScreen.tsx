@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import AgendaBuilder from "../attendance/AgendaBuilder";
+
 import {
   Pressable,
   ScrollView,
@@ -398,6 +400,10 @@ export default function HomeScreen() {
       </FadeInView>
       <FadeInView delay={200}>
         <Speakers />
+      </FadeInView>
+
+      <FadeInView delay={100}>
+        <AgendaBuilder eventId="cxo-2026" />
       </FadeInView>
 
       <Sponsors eventId="cxo-2026" token={user?.token} />

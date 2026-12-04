@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
-import AppHeader from "../components/layout/AppHeader";
 import {
   createBottomTabNavigator,
   type BottomTabBarProps,
@@ -30,7 +29,6 @@ function GlassTabBar({ state, navigation }: BottomTabBarProps) {
   const position = useRef(new Animated.Value(state.index)).current;
   const tabWidth = rowWidth / state.routes.length;
 
-  // slide the highlight whenever the active tab changes
   useEffect(() => {
     Animated.spring(position, {
       toValue: state.index,
@@ -56,7 +54,9 @@ function GlassTabBar({ state, navigation }: BottomTabBarProps) {
               styles.pill,
               {
                 width: tabWidth,
-                transform: [{ translateX: Animated.multiply(position, tabWidth) }],
+                transform: [
+                  { translateX: Animated.multiply(position, tabWidth) },
+                ],
               },
             ]}
           />
@@ -87,7 +87,11 @@ function GlassTabBar({ state, navigation }: BottomTabBarProps) {
               accessibilityState={{ selected: focused }}
               accessibilityLabel={route.name}
             >
-              <Ionicons name={focused ? filled : outline} size={23} color={color} />
+              <Ionicons
+                name={focused ? filled : outline}
+                size={23}
+                color={color}
+              />
               <Text style={[styles.label, { color }]} numberOfLines={1}>
                 {route.name}
               </Text>
@@ -98,12 +102,12 @@ function GlassTabBar({ state, navigation }: BottomTabBarProps) {
     </View>
   );
 }
+
 export default function MainTabs() {
   return (
     <Tab.Navigator
       screenOptions={{
-        headerShown: true,
-        header: () => <AppHeader />,
+        headerShown: false, // Hidden because we render AppHeader in RootNavigator
       }}
       tabBar={(props) => <GlassTabBar {...props} />}
     >
@@ -135,20 +139,20 @@ const styles = StyleSheet.create({
     left: 0,
   },
   tint: {
-    backgroundColor: "rgba(90,90,100,0.55)", // lower 0.55 for more see-through
+    backgroundColor: "rgba(90,90,100,0.55)",
   },
   row: {
     flex: 1,
     flexDirection: "row",
   },
-pill: {
-  position: "absolute",
-  top: 0,
-  bottom: 0,
-  left: 0,
-  borderRadius: 28,
-  backgroundColor: "rgba(185,116,255,0.22)",
-},
+  pill: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 28,
+    backgroundColor: "rgba(185,116,255,0.22)",
+  },
   tab: {
     flex: 1,
     alignItems: "center",
