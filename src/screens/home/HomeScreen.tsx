@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import AgendaBuilder from "../attendance/AgendaBuilder";
+
+import Agenda from "./Agenda";
 
 import {
   Pressable,
@@ -33,7 +34,6 @@ import {
   useNow,
 } from "../../storage/Session";
 import { useAuth } from "../../hooks/useAuth";
-import Agenda from "./Agenda";
 
 const ACCENT = "#B974FF";
 const MEDIUM = { fontFamily: "Poppins_500Medium" };
@@ -203,7 +203,6 @@ export default function HomeScreen() {
           </Text>
         </View>
       </View>
-
       {/* Hero banner */}
       <FadeInView>
         <View className="mx-4 overflow-hidden rounded-3xl">
@@ -247,7 +246,6 @@ export default function HomeScreen() {
           </LinearGradient>
         </View>
       </FadeInView>
-
       {/* Categories */}
       <FadeInView delay={100}>
         <View className="mt-4 flex-row justify-between px-4">
@@ -284,7 +282,6 @@ export default function HomeScreen() {
           })}
         </View>
       </FadeInView>
-
       {/* Featured sessions: press and hold a card to move it */}
       <FadeInView delay={200}>
         <SectionHeader
@@ -348,7 +345,6 @@ export default function HomeScreen() {
           />
         </ScrollView>
       </FadeInView>
-
       {/* Saved sessions: press and hold a row to move it */}
       <SectionHeader
         title="Your Saved Sessions"
@@ -396,14 +392,11 @@ export default function HomeScreen() {
         )}
       </View>
       <FadeInView delay={200}>
-        <Agenda />
-      </FadeInView>
-      <FadeInView delay={200}>
         <Speakers />
       </FadeInView>
 
-      <FadeInView delay={100}>
-        <AgendaBuilder eventId="cxo-2026" />
+      <FadeInView delay={200}>
+        <Agenda />
       </FadeInView>
 
       <Sponsors eventId="cxo-2026" token={user?.token} />

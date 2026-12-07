@@ -1,6 +1,7 @@
 import axios from "axios";
 import type { User } from "../types";
 import type { ImageSourcePropType } from "react-native";
+import { EVENT_ID } from "../constants/theme";
 
 /**
  * API CONFIGURATION
@@ -20,7 +21,6 @@ export class ApiError extends Error {
     this.name = "ApiError";
   }
 }
-
 /* ------------------------------------------------------------------ */
 /* Shared helpers                                                      */
 /* ------------------------------------------------------------------ */
@@ -39,6 +39,36 @@ const pick = (raw: Record<string, unknown>, keys: string[]): string => {
   }
   return "";
 };
+
+/** Speaker names from whichever field the API uses: a list of names, a list of objects, or comma-separated text */
+function readSpeakerNames(raw: Record<string, unknown>): string[] {
+  const value =
+    raw.speakers ??
+    raw.speaker ??
+    raw.speaker_names ??
+    raw.speaker_name ??
+    raw.presenters ??
+    raw.session_speakers;
+  const list = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? value.split(/[,;]/)
+      : value
+        ? [value]
+        : [];
+
+  return list
+    .map((entry) =>
+      isRecord(entry)
+        ? pick(entry, ["name", "full_name"]) ||
+          [text(entry.first_name), text(entry.last_name)]
+            .filter(Boolean)
+            .join(" ")
+        : text(entry),
+    )
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
 
 const serverMessage = (body: unknown): string | undefined =>
   isRecord(body) && typeof body.message === "string" ? body.message : undefined;
@@ -451,15 +481,16 @@ function extractBrands(body: unknown): unknown[] {
 }
 
 export async function getBrands(
-  eventId?: string | number,
+  eventId: string | number = EVENT_ID, // <-- default here
   type?: string,
+  tier?: SponsorTier,
   token?: string,
 ): Promise<BrandDto[]> {
   const path = ["/brands", eventId, type]
     .filter((part) => part !== undefined && part !== null && part !== "")
     .map((part, i) => (i === 0 ? part : encodeURIComponent(String(part))))
     .join("/");
-
+  const url = tier ? `${path}?tier=${encodeURIComponent(tier)}` : path;
   try {
     const { data } = await http.get(path, auth(token));
     if (isRecord(data) && data.success === false)
@@ -534,19 +565,29 @@ function mapAgenda(raw: unknown, index: number): AgendaItemDto | null {
   const start = localTime(pick(raw, ["start_time", "start"]));
   const end = localTime(pick(raw, ["end_time", "end"]));
 
+  // Shows the fields the server really sends for the first session (turn off with EXPO_PUBLIC_API_DEBUG=false)
+  if (index === 0) debug("agenda:sample", raw);
+
   return {
     id: pick(raw, ["id", "uid", "agenda_id"]) || `${title}-${index}`,
     day: 0,
     date: start?.date ?? "",
     title,
     description:
-      pick(raw, ["topic_overview", "description", "details"]) || undefined,
+      pick(raw, [
+        "topic_overview",
+        "description",
+        "overview",
+        "abstract",
+        "summary",
+        "details",
+      ]) || undefined,
     startLabel: start ? formatTime(start) : "TBA",
     endLabel: end ? formatTime(end) : undefined,
     startMinutes: start ? start.h * 60 + start.min : 0,
     location: pick(raw, ["venue", "location", "room"]) || undefined,
     type: pick(raw, ["type", "category", "track"]) || undefined,
-    speakers: [],
+    speakers: readSpeakerNames(raw),
   };
 }
 
@@ -619,7 +660,7 @@ function mapBuilderItem(raw: unknown, index: number): AgendaBuilderItem | null {
 }
 /** GET /api/agenda-builder/{eventId} */
 export async function getAgendaBuilderItems(
-  eventId: string | number,
+  eventId = EVENT_ID,
   token?: string,
 ): Promise<AgendaBuilderItem[]> {
   try {
@@ -666,7 +707,7 @@ export async function getAgendaBuilderItems(
 }
 
 export async function getSelectedAgendas(
-  eventId: string | number,
+  eventId = EVENT_ID,
   token?: string,
 ): Promise<string[]> {
   try {
@@ -685,7 +726,7 @@ export async function getSelectedAgendas(
 }
 /** POST /api/agenda-builder */
 export async function saveSelectedAgendas(
-  eventId: string | number,
+  eventId = EVENT_ID,
   agendaIds: string[],
   token: string,
 ): Promise<void> {

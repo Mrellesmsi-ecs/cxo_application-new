@@ -20,7 +20,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { getBrands, BrandDto, SponsorTier } from "../../services/api";
-
+import { EVENT_ID } from "../../constants/theme";
 // --------------------------------------------------
 // CONSTANTS
 // --------------------------------------------------
@@ -267,7 +267,7 @@ function ExpandButton({ expanded, onPress }: ExpandButtonProps) {
 // --------------------------------------------------
 
 export default function Sponsors({
-  eventId,
+  eventId = EVENT_ID,
   token,
   sponsors: initialSponsors,
 }: SponsorsProps) {
