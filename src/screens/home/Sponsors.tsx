@@ -20,7 +20,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { getBrands, BrandDto, SponsorTier } from "../../services/api";
-
+import { EVENT_ID } from "../../constants/theme";
 // --------------------------------------------------
 // CONSTANTS
 // --------------------------------------------------
@@ -45,8 +45,11 @@ type SponsorsProps = {
   sponsors?: Sponsor[];
 };
 
-const PAGE_SIZE = 10;
+// 3 columns, so a multiple of 3 keeps the last row full
+const PAGE_SIZE = 9;
 const EXPAND_DELAY = 900;
+// Logo card height: raise it for bigger cards, lower it for smaller ones
+const CARD_HEIGHT = 80;
 
 const ACCENT = "#B974FF";
 
@@ -116,9 +119,12 @@ type SponsorCardProps = {
 
 function SponsorCard({ sponsor }: SponsorCardProps) {
   return (
-    <View className="w-1/2 p-1">
-      <View className="h-32 overflow-hidden rounded-2xl border border-white/10 bg-white">
-        <View className="flex-1 items-center justify-center bg-white p-4">
+    <View className="w-1/3 p-1">
+      <View
+        style={{ height: CARD_HEIGHT }}
+        className="overflow-hidden rounded-xl border border-white/10 bg-white"
+      >
+        <View className="flex-1 items-center justify-center bg-white p-3">
           {sponsor.logo ? (
             <Image
               source={sponsor.logo}
@@ -130,7 +136,7 @@ function SponsorCard({ sponsor }: SponsorCardProps) {
               }}
             />
           ) : (
-            <Ionicons name="business-outline" size={36} color="#999999" />
+            <Ionicons name="business-outline" size={28} color="#999999" />
           )}
         </View>
       </View>
@@ -169,9 +175,12 @@ function SponsorSkeletonCard() {
   }, [opacity]);
 
   return (
-    <View className="w-1/2 p-1.5">
-      <View className="h-32 overflow-hidden rounded-2xl border border-gray-100 bg-white">
-        <View className="flex-1 items-center justify-center bg-white p-4">
+    <View className="w-1/3 p-1">
+      <View
+        style={{ height: CARD_HEIGHT }}
+        className="overflow-hidden rounded-xl border border-gray-100 bg-white"
+      >
+        <View className="flex-1 items-center justify-center bg-white p-3">
           <Animated.View
             style={{
               opacity,
@@ -194,7 +203,7 @@ function SponsorSkeletonCard() {
 function SponsorSkeletonGrid() {
   return (
     <View className="flex-row flex-wrap">
-      {Array.from({ length: 10 }).map((_, index) => (
+      {Array.from({ length: PAGE_SIZE }).map((_, index) => (
         <SponsorSkeletonCard key={`skeleton-${index}`} />
       ))}
     </View>
@@ -267,7 +276,7 @@ function ExpandButton({ expanded, onPress }: ExpandButtonProps) {
 // --------------------------------------------------
 
 export default function Sponsors({
-  eventId,
+  eventId = EVENT_ID,
   token,
   sponsors: initialSponsors,
 }: SponsorsProps) {
@@ -350,6 +359,14 @@ export default function Sponsors({
         clearTimeout(expandTimeoutRef.current);
       }
     };
+  }, []);
+
+  useEffect(() => {
+    // Wait 1 second before loading sponsors so it doesn't crash the dev server alongside other requests
+    const timer = setTimeout(() => {
+      // your fetch logic here
+    }, 1000);
+    return () => clearTimeout(timer);
   }, []);
 
   // ------------------------------------------------

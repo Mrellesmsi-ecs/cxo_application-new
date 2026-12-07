@@ -1,14 +1,14 @@
 import axios from "axios";
 import type { User } from "../types";
 import type { ImageSourcePropType } from "react-native";
+import { EVENT_ID } from "../constants/theme";
 
 /**
  * API CONFIGURATION
  * .env: EXPO_PUBLIC_API_URL=http://10.105.36.21:8001
  */
-export const API_URL = (
-  process.env.EXPO_PUBLIC_API_URL || "http://10.105.36.21:8001"
-).replace(/\/+$/, "");
+
+export const API_URL = process.env.EXPO_PUBLIC_API_URL.replace(/\/+$/, "");
 
 const API_BASE_URL = `${API_URL}/api`;
 const TIMEOUT_MS = 15000;
@@ -22,27 +22,6 @@ export class ApiError extends Error {
     this.name = "ApiError";
   }
 }
-
-const http = axios.create({
-  baseURL: API_BASE_URL,
-  timeout: TIMEOUT_MS,
-  headers: { Accept: "application/json", "Content-Type": "application/json" },
-});
-
-// Global error logging (one place, so individual calls don't need their own logs)
-http.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (axios.isAxiosError(error)) {
-      console.warn(
-        `[API] ${(error.config?.method ?? "GET").toUpperCase()} ${error.config?.url} ->`,
-        error.response?.status ?? "NETWORK ERROR",
-      );
-    }
-    return Promise.reject(error);
-  },
-);
-
 /* ------------------------------------------------------------------ */
 /* Shared helpers                                                      */
 /* ------------------------------------------------------------------ */
@@ -61,6 +40,36 @@ const pick = (raw: Record<string, unknown>, keys: string[]): string => {
   }
   return "";
 };
+
+/** Speaker names from whichever field the API uses: a list of names, a list of objects, or comma-separated text */
+function readSpeakerNames(raw: Record<string, unknown>): string[] {
+  const value =
+    raw.speakers ??
+    raw.speaker ??
+    raw.speaker_names ??
+    raw.speaker_name ??
+    raw.presenters ??
+    raw.session_speakers;
+  const list = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? value.split(/[,;]/)
+      : value
+        ? [value]
+        : [];
+
+  return list
+    .map((entry) =>
+      isRecord(entry)
+        ? pick(entry, ["name", "full_name"]) ||
+          [text(entry.first_name), text(entry.last_name)]
+            .filter(Boolean)
+            .join(" ")
+        : text(entry),
+    )
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
 
 const serverMessage = (body: unknown): string | undefined =>
   isRecord(body) && typeof body.message === "string" ? body.message : undefined;
@@ -116,13 +125,145 @@ async function fetchList<T>(
   try {
     const { data } = await http.get(path, auth(token));
     const list = extractList(data, keys);
-    if (!list) throw new ApiError(`Unexpected ${label} response.`);
-    return list.map(map).filter((item): item is T => item !== null);
+
+    if (!list) {
+      debug("fetchList:shape", { label, path, triedKeys: keys });
+      throw new ApiError(`Unexpected ${label} response.`);
+    }
+
+    const mapped = list.map(map).filter((item): item is T => item !== null);
+
+    if (mapped.length < list.length) {
+      debug("fetchList:dropped", {
+        label,
+        dropped: list.length - mapped.length,
+        total: list.length,
+      });
+    }
+
+    return mapped;
   } catch (error) {
     throw toApiError(error, couldnt(label));
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Debug logging                                                       */
+/* ------------------------------------------------------------------ */
+
+const DEBUG = process.env.EXPO_PUBLIC_API_DEBUG !== "false";
+
+const debug = (scope: string, payload?: unknown) => {
+  if (!DEBUG) return;
+  // eslint-disable-next-line no-console
+  console.log(`%c[api:${scope}]`, "color:#8B5CF6;font-weight:bold", payload);
+};
+
+const redact = (value: unknown): unknown => {
+  if (!isRecord(value)) return value;
+  const out: Record<string, unknown> = { ...value };
+  for (const key of ["passcode", "password", "token", "authorization"]) {
+    if (key in out) out[key] = "***";
+  }
+  return out;
+};
+
+const log = {
+  req: (
+    method: string | undefined,
+    url: string | undefined,
+    body?: unknown,
+    token?: string,
+  ) =>
+    DEBUG &&
+    console.log(
+      `%c→ ${(method ?? "GET").toUpperCase()} ${url}`,
+      "color:#8B5CF6;font-weight:bold",
+      {
+        body: body ? redact(body) : undefined,
+        auth: token ? `Bearer …${token.slice(-6)}` : undefined,
+      },
+    ),
+  res: (method: string | undefined, url: string | undefined, status: number) =>
+    DEBUG &&
+    console.log(
+      `%c← ${status} ${(method ?? "GET").toUpperCase()} ${url}`,
+      status >= 400
+        ? "color:#EF4444;font-weight:bold"
+        : "color:#22C55E;font-weight:bold",
+    ),
+  err: (method: string | undefined, url: string | undefined, error: unknown) =>
+    DEBUG &&
+    console.warn(
+      `%c✕ ${(method ?? "GET").toUpperCase()} ${url}`,
+      "color:#EF4444;font-weight:bold",
+      error,
+    ),
+};
+
+/* ------------------------------------------------------------------ */
+/* Axios client                                                        */
+/* ------------------------------------------------------------------ */
+
+const http = axios.create({
+  baseURL: API_BASE_URL,
+  timeout: TIMEOUT_MS,
+  headers: { Accept: "application/json", "Content-Type": "application/json" },
+});
+
+http.interceptors.request.use((config) => {
+  log.req(
+    config.method,
+    config.url,
+    config.data,
+    (config.headers?.Authorization as string | undefined)?.replace(
+      /^Bearer\s+/,
+      "",
+    ),
+  );
+  return config;
+});
+
+http.interceptors.response.use(
+  (response) => {
+    log.res(response.config.method, response.config.url, response.status);
+    return response;
+  },
+  async (error) => {
+    const originalRequest = error.config;
+
+    // If it's a Network Error (and we haven't already retried it), retry once
+    if (
+      axios.isAxiosError(error) &&
+      !error.response && // No response means it's a network/timeout issue
+      originalRequest &&
+      !originalRequest._retry
+      /* process.env.NODE_ENV !== "test" */
+    ) {
+      originalRequest._retry = true;
+
+      // Wait 800ms to let the Laravel server breathe
+      await new Promise((resolve) => setTimeout(resolve, 800));
+
+      console.warn(`[API Retry] Retrying ${originalRequest.url}...`);
+      return http(originalRequest);
+    }
+
+    // If it still fails, log it and reject
+    if (axios.isAxiosError(error)) {
+      log.err(error.config?.method, error.config?.url, {
+        status: error.response?.status ?? "NETWORK ERROR",
+        message: error.message,
+        server: error.response?.data,
+        sent: error.config?.data,
+      });
+    } else {
+      console.warn("[API] Non-axios error:", error);
+    }
+
+    return Promise.reject(error);
+  },
+);
 /* ------------------------------------------------------------------ */
 /* Login                                                               */
 /* ------------------------------------------------------------------ */
@@ -140,22 +281,20 @@ function parseUser(body: unknown, email: string): User {
   if (!isRecord(body)) throw new ApiError("Invalid server response.");
   if (body.success === false)
     throw new ApiError(serverMessage(body) || "Login failed.");
-  if (!isRecord(body.credentials)) {
+  if (!isRecord(body.credentials))
     throw new ApiError(
       serverMessage(body) || "Login credentials were not returned.",
     );
-  }
 
   const credentials = body.credentials;
   const user = isRecord(credentials.user) ? credentials.user : {};
   const id = text(credentials.id);
   const token = text(body.token);
 
-  if (!id || !token) {
+  if (!id || !token)
     throw new ApiError(
       "The server did not return a valid user ID or authentication token.",
     );
-  }
 
   const fullName = [text(user.first_name), text(user.last_name)]
     .filter(Boolean)
@@ -171,7 +310,6 @@ function parseUser(body: unknown, email: string): User {
   };
 }
 
-/** POST /api/login/passcode */
 export async function loginRequest(
   email: string,
   passcode: string,
@@ -202,7 +340,6 @@ function bytesToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
-/** POST /api/qr  (backend reads `string`, returns a PNG) */
 export async function getEventPass(
   token: string,
   value: string,
@@ -239,7 +376,6 @@ function resolvePhoto(path: string): string {
 
 function mapSpeaker(raw: unknown, index: number): SpeakerDto | null {
   if (!isRecord(raw)) return null;
-
   const name =
     pick(raw, ["name", "full_name"]) ||
     [text(raw.first_name), text(raw.last_name)].filter(Boolean).join(" ");
@@ -260,7 +396,6 @@ function mapSpeaker(raw: unknown, index: number): SpeakerDto | null {
   };
 }
 
-/** GET /api/speakers/{eventId} */
 export const getSpeakers = (eventId: string | number, token?: string) =>
   fetchList(
     `/speakers/${encodeURIComponent(String(eventId))}`,
@@ -302,7 +437,6 @@ const normalizeSponsorTier = (value: unknown): SponsorTier =>
 
 function mapBrand(raw: unknown, index: number): BrandDto | null {
   if (!isRecord(raw)) return null;
-
   const name = text(raw.name);
   if (!name) return null;
 
@@ -328,7 +462,6 @@ function mapBrand(raw: unknown, index: number): BrandDto | null {
   };
 }
 
-/** Supports [..], { data|brands|sponsors|results: [..] }, nested, or grouped by tier */
 function extractBrands(body: unknown): unknown[] {
   const direct = extractList(body, ["data", "brands", "sponsors", "results"]);
   if (direct) return direct;
@@ -349,22 +482,21 @@ function extractBrands(body: unknown): unknown[] {
   });
 }
 
-/** GET /api/brands[/{event}[/{type}]] */
 export async function getBrands(
-  eventId?: string | number,
+  eventId: string | number = EVENT_ID, // <-- default here
   type?: string,
+  tier?: SponsorTier,
   token?: string,
 ): Promise<BrandDto[]> {
   const path = ["/brands", eventId, type]
     .filter((part) => part !== undefined && part !== null && part !== "")
     .map((part, i) => (i === 0 ? part : encodeURIComponent(String(part))))
     .join("/");
-
+  const url = tier ? `${path}?tier=${encodeURIComponent(tier)}` : path;
   try {
     const { data } = await http.get(path, auth(token));
-    if (isRecord(data) && data.success === false) {
+    if (isRecord(data) && data.success === false)
       throw new ApiError(serverMessage(data) || "Unable to load sponsors.");
-    }
     return extractBrands(data)
       .map(mapBrand)
       .filter((brand): brand is BrandDto => brand !== null);
@@ -379,24 +511,21 @@ export async function getBrands(
 
 export type AgendaItemDto = {
   id: string;
-  day: number; // 1-based
-  date: string; // YYYY-MM-DD
+  day: number;
+  date: string;
   title: string;
   description?: string;
-  startLabel: string; // "9:30 AM"
+  startLabel: string;
   endLabel?: string;
-  startMinutes: number; // for sorting
+  startMinutes: number;
   location?: string;
   type?: string;
   speakers: string[];
 };
 
-// Event is in Boracay (UTC+8). Used only if the backend sends UTC timestamps ("...Z")
 const EVENT_UTC_OFFSET_HOURS = 8;
-
 type LocalTime = { date: string; h: number; min: number };
 
-// "2027-10-20 09:30:00" -> as is. "2027-10-20T01:30:00.000000Z" -> shifted to event time.
 function localTime(value: string): LocalTime | null {
   const m = value.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
   if (!m) return null;
@@ -417,14 +546,13 @@ function localTime(value: string): LocalTime | null {
 const formatTime = ({ h, min }: LocalTime) =>
   `${h % 12 || 12}:${String(min).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
 
-// title is json_encode'd by the backend: array, JSON string, or plain string
 function parseTitle(value: unknown): string {
   let v: unknown = value;
   if (typeof v === "string" && v.trim().startsWith("[")) {
     try {
       v = JSON.parse(v);
     } catch {
-      /* keep the raw string */
+      /* keep raw */
     }
   }
   if (Array.isArray(v)) return v.map(text).filter(Boolean).join(" · ");
@@ -439,29 +567,37 @@ function mapAgenda(raw: unknown, index: number): AgendaItemDto | null {
   const start = localTime(pick(raw, ["start_time", "start"]));
   const end = localTime(pick(raw, ["end_time", "end"]));
 
+  // Shows the fields the server really sends for the first session (turn off with EXPO_PUBLIC_API_DEBUG=false)
+  if (index === 0) debug("agenda:sample", raw);
+
   return {
     id: pick(raw, ["id", "uid", "agenda_id"]) || `${title}-${index}`,
-    day: 0, // filled in by assignDays
+    day: 0,
     date: start?.date ?? "",
     title,
     description:
-      pick(raw, ["topic_overview", "description", "details"]) || undefined,
+      pick(raw, [
+        "topic_overview",
+        "description",
+        "overview",
+        "abstract",
+        "summary",
+        "details",
+      ]) || undefined,
     startLabel: start ? formatTime(start) : "TBA",
     endLabel: end ? formatTime(end) : undefined,
     startMinutes: start ? start.h * 60 + start.min : 0,
     location: pick(raw, ["venue", "location", "room"]) || undefined,
     type: pick(raw, ["type", "category", "track"]) || undefined,
-    speakers: [], // backend only sends speaker_ids
+    speakers: readSpeakerNames(raw),
   };
 }
 
-// No day number in the data: Day 1 = earliest date
 function assignDays(items: AgendaItemDto[]): AgendaItemDto[] {
   const dates = [...new Set(items.map((i) => i.date).filter(Boolean))].sort();
   return items.map((i) => ({ ...i, day: dates.indexOf(i.date) + 1 || 1 }));
 }
 
-/** GET /api/agendas/{eventId}  (all days; /all is today only) */
 export async function getAgendas(
   eventId: string | number,
   token?: string,
@@ -478,8 +614,318 @@ export async function getAgendas(
       (a, b) => a.day - b.day || a.startMinutes - b.startMinutes,
     );
   } catch (error) {
-    // Backend answers 404 "Agenda not found" when the event has none: treat as empty
     if (error instanceof ApiError && error.status === 404) return [];
     throw error;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Agenda Builder                                                      */
+/* ------------------------------------------------------------------ */
+
+export type AgendaBuilderItem = {
+  id: string;
+  title: string;
+  date: string;
+  startLabel: string;
+  endLabel?: string;
+  startMinutes: number;
+  location?: string;
+  type?: string;
+  day: number;
+};
+
+function mapBuilderItem(raw: unknown, index: number): AgendaBuilderItem | null {
+  if (!isRecord(raw)) return null;
+
+  const title =
+    parseTitle(raw.title ?? raw.name ?? raw.session_title) ||
+    `Session ${index + 1}`;
+
+  // Use the raw date/time string to parse
+  const start = localTime(pick(raw, ["date", "start_time"]));
+  const end = localTime(pick(raw, ["end_time"]));
+
+  return {
+    // Backend has 'id', fallback to index just in case
+    id: pick(raw, ["id", "uid", "agenda_id"]) || `session-${index}`,
+    title,
+    date: start?.date ?? "",
+    // If the time string is already formatted (like "2:00 PM"), just use it
+    startLabel: text(raw.start_time) || (start ? formatTime(start) : "TBA"),
+    endLabel: text(raw.end_time) || (end ? formatTime(end) : undefined),
+    startMinutes: start ? start.h * 60 + start.min : 0,
+    location: pick(raw, ["venue", "location", "room"]) || undefined,
+    type: pick(raw, ["type", "category", "track"]) || undefined,
+    day: 0,
+  };
+}
+/** GET /api/agenda-builder/{eventId} */
+export async function getAgendaBuilderItems(
+  eventId = EVENT_ID,
+  token?: string,
+): Promise<AgendaBuilderItem[]> {
+  try {
+    const { data } = await http.get(
+      `/agenda-builder/${encodeURIComponent(String(eventId))}`,
+      auth(token),
+    );
+
+    let rawList: unknown[] = [];
+
+    // The backend returns a deeply nested object grouped by day -> room -> time
+    if (isRecord(data) && isRecord(data.agendas)) {
+      const extractAgendas = (obj: any) => {
+        Object.values(obj).forEach((val) => {
+          if (Array.isArray(val)) {
+            // If it's an array of sessions, push them to our list
+            rawList.push(...val);
+          } else if (isRecord(val)) {
+            // If it's another object (like a room), recurse into it
+            extractAgendas(val);
+          }
+        });
+      };
+      extractAgendas(data.agendas);
+    }
+
+    // Map raw items to our strict DTO
+    const mapped = rawList
+      .map(mapBuilderItem)
+      .filter((item): item is AgendaBuilderItem => item !== null);
+
+    // Assign day numbers based on unique sorted dates
+    const dates = [
+      ...new Set(mapped.map((i) => i.date).filter(Boolean)),
+    ].sort();
+
+    return mapped
+      .map((i) => ({ ...i, day: dates.indexOf(i.date) + 1 || 1 }))
+      .sort((a, b) => a.day - b.day || a.startMinutes - b.startMinutes);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return [];
+    throw toApiError(error, couldnt("the agenda"));
+  }
+}
+
+export async function getSelectedAgendas(
+  eventId = EVENT_ID,
+  token?: string,
+): Promise<string[]> {
+  try {
+    const { data } = await http.get(
+      `/agenda-builder/${encodeURIComponent(String(eventId))}/selected-agendas`,
+      auth(token),
+    );
+    const list =
+      isRecord(data) && Array.isArray(data.selected_agendas)
+        ? data.selected_agendas
+        : [];
+    return list.map((id) => String(id));
+  } catch (error) {
+    throw toApiError(error, couldnt("your saved agenda"));
+  }
+}
+/** POST /api/agenda-builder */
+export async function saveSelectedAgendas(
+  eventId = EVENT_ID,
+  agendaIds: string[],
+  token: string,
+): Promise<void> {
+  try {
+    // 1. Filter out any null, undefined, or empty strings
+    // 2. Convert the remaining IDs to numbers
+    const cleanIds = agendaIds
+      .filter((id) => id && id !== "null" && id !== "undefined")
+      .map(Number);
+
+    await http.post(
+      "/agenda-builder",
+      {
+        // The backend requires event_id to be passed
+        event_id: String(eventId),
+        agenda_ids: cleanIds,
+      },
+      auth(token),
+    );
+  } catch (error) {
+    throw toApiError(error, couldnt("your agenda"));
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Attendance                                                          */
+/* (http, auth, toApiError, couldnt, isRecord, text, pick, parseTitle, */
+/* localTime, formatTime, extractList, serverMessage), so it needs no  */
+/* new imports.                                                        */
+/* ------------------------------------------------------------------ */
+
+export type AttendanceKind = "time-in" | "time-out";
+export type AttendanceStatus = "attended" | "partial" | "missed" | "absent";
+// src/services/api.ts
+export type AttendanceRecord = {
+  id: string;
+  title: string;
+  venue?: string;
+  date: string;
+  timeIn?: string;
+  timeOut?: string;
+  brand?: string;
+  status?: AttendanceStatus;
+};
+
+export type AttendanceSummary = {
+  entries: number;
+  attended: number;
+  partial: number;
+  missed: number;
+  records: AttendanceRecord[];
+};
+
+const STATUS_VALUES: AttendanceStatus[] = [
+  "attended",
+  "partial",
+  "missed",
+  "absent",
+];
+
+const normalizeStatus = (value: unknown): AttendanceStatus | undefined => {
+  const v = text(value).trim().toLowerCase();
+  return (STATUS_VALUES as string[]).includes(v)
+    ? (v as AttendanceStatus)
+    : undefined;
+};
+
+const count = (value: unknown): number => Number(value) || 0;
+
+/** "2026-12-07 14:05:00" -> "2:05 PM" */
+const clock = (value: unknown): string | undefined => {
+  const time = localTime(text(value));
+  return time ? formatTime(time) : undefined;
+};
+
+function mapAttendance(raw: unknown, index: number): AttendanceRecord | null {
+  if (!isRecord(raw)) return null;
+
+  // Session can be under `agenda`, `session`, or flattened
+  const agenda = isRecord(raw.agenda)
+    ? raw.agenda
+    : isRecord(raw.session)
+      ? raw.session
+      : raw;
+
+  const title = parseTitle(agenda.title ?? agenda.name ?? agenda.session_title);
+  if (!title) return null;
+
+  const rawId = pick(raw, ["id", "attendance_id", "uid"]);
+  const id = rawId ? String(rawId) : `attendance-${index}`;
+
+  // Brand lives in several possible fields depending on backend version
+  const brand =
+    pick(raw, ["brand", "brand_name", "company", "organizer"]) ||
+    pick(agenda, ["brand", "brand_name", "company"]);
+
+  // Status can be raw.status, raw.attendance_status, or derived from times
+  let status = normalizeStatus(
+    raw.status ?? raw.attendance_status ?? raw.state,
+  );
+
+  const timeIn = clock(raw.time_in ?? raw.timeIn ?? raw.timein);
+  const timeOut = clock(raw.time_out ?? raw.timeOut ?? raw.timeout);
+
+  // Derive status if backend doesn't provide one
+  if (!status) {
+    if (timeIn && timeOut) status = "attended";
+    else if (timeIn) status = "partial";
+    else status = "missed";
+  }
+
+  return {
+    id,
+    title,
+    venue: pick(agenda, ["venue", "location", "room"]) || undefined,
+    date: localTime(pick(agenda, ["start_time", "start"]))?.date ?? "",
+    timeIn,
+    timeOut,
+    brand: brand || undefined,
+    status,
+  };
+}
+
+/**
+ * POST /api/attendances/time-in  or  /time-out
+ * Resolves with the server's message. Every refusal ("already checked in",
+ * "agenda not found", ...) throws an ApiError that carries that message.
+ */
+export async function submitAttendance(
+  kind: AttendanceKind,
+  code: string,
+  token: string,
+): Promise<string> {
+  try {
+    const { data } = await http.post(
+      `/attendances/${kind}`,
+      { code: code.trim() },
+      auth(token),
+    );
+    return serverMessage(data) || "Done.";
+  } catch (error) {
+    throw toApiError(
+      error,
+      (status) =>
+        `Couldn't ${kind === "time-in" ? "time in" : "time out"} (${status}).`,
+    );
+  }
+}
+
+/** GET /api/attendances/attendance/{eventId}/user/{userId} */
+export async function getAttendanceSummary(
+  eventId: string | number,
+  userId: string | number,
+  token: string,
+): Promise<AttendanceSummary> {
+  try {
+    const { data } = await http.get(
+      `/attendances/attendance/${encodeURIComponent(String(eventId))}/user/${encodeURIComponent(String(userId))}`,
+      auth(token),
+    );
+
+    if (!isRecord(data)) throw new ApiError("Unexpected attendance response.");
+
+    const rawList = extractList(data, ["attendances", "data"]) ?? [];
+
+    // Defensive: only keep rows that belong to this user if the backend leaks
+    const records = rawList
+      .filter((raw) => {
+        if (!isRecord(raw)) return false;
+        const rowUserId = pick(raw, ["user_id", "user_uid", "uid"]);
+        // If no user field is present, trust the endpoint scope
+        return !rowUserId || String(rowUserId) === String(userId);
+      })
+      .map(mapAttendance)
+      .filter((r): r is AttendanceRecord => r !== null);
+
+    // Use server counts when present; otherwise derive from records
+    const counts = isRecord(data.status_counts) ? data.status_counts : null;
+    const derived = records.reduce(
+      (acc, r) => {
+        if (r.status === "attended") acc.attended += 1;
+        else if (r.status === "partial") acc.partial += 1;
+        else if (r.status === "missed" || r.status === "absent")
+          acc.missed += 1;
+        return acc;
+      },
+      { attended: 0, partial: 0, missed: 0 },
+    );
+
+    return {
+      entries: count(data.entries) || records.length,
+      attended: counts ? count(counts.attended) : derived.attended,
+      partial: counts ? count(counts.partial) : derived.partial,
+      missed: counts ? count(counts.missed) : derived.missed,
+      records,
+    };
+  } catch (error) {
+    throw toApiError(error, couldnt("your attendance"));
   }
 }
