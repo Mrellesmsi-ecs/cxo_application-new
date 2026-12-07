@@ -9,7 +9,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { loginRequest } from "../services/api";
 import type { User } from "../types";
 
-type AuthContextValue = {
+export type AuthContextValue = {
   user: User | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
@@ -25,29 +25,15 @@ export const AuthContext = createContext<AuthContextValue>({
   signOut: async () => {},
 });
 
-/**
- * Normalizes whatever the backend returns into a `User` with a `.token`.
- * Accepts:
- *  - { token, ...user }              (flat)
- *  - { accessToken, ...user }        (flat, alt name)
- *  - { access_token, ...user }       (flat, snake_case)
- *  - { user: {...}, token }          (nested)
- *  - { user: {...}, accessToken }    (nested, alt name)
- *  - { data: { user, token } }       (double-nested)
- */
 function normalizeUser(raw: any): User {
   if (!raw || typeof raw !== "object") {
     throw new Error("Login response was not an object.");
   }
 
-  // Unwrap `data` if present
   const root = raw.data && typeof raw.data === "object" ? raw.data : raw;
-
-  // Unwrap `user` if nested
   const userPart =
     root.user && typeof root.user === "object" ? root.user : root;
 
-  // Pull the token from every common location
   const token =
     root.token ??
     root.accessToken ??
@@ -57,11 +43,10 @@ function normalizeUser(raw: any): User {
     userPart.access_token ??
     undefined;
 
-  // Merge so we keep all fields, but guarantee `.token`
   const merged: User = {
     ...userPart,
-    ...root, // root-level fields win (id/email usually live here)
-    token, // ...but always expose `.token`
+    ...root,
+    token,
   };
 
   return merged;
@@ -76,7 +61,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const raw = await AsyncStorage.getItem(STORAGE_KEY);
         if (raw) {
-          // Re-normalize on hydrate in case the stored shape is old
           setUser(normalizeUser(JSON.parse(raw)));
         }
       } catch (e) {
@@ -89,18 +73,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = useCallback(async (email: string, password: string) => {
     const raw = await loginRequest(email, password);
-
-    if (__DEV__) {
-      console.log("[auth] login response:", raw);
-    }
+    if (__DEV__) console.log("[auth] login response:", raw);
 
     const u = normalizeUser(raw);
 
     if (__DEV__ && !u.token) {
       console.warn(
         "[auth] login response has no recognizable token field. " +
-          "Authenticated calls (AgendaBuilder / Sponsors) will fail. " +
-          "Add the correct field name in `normalizeUser`.",
+          "Authenticated calls will fail. Add the correct field in normalizeUser.",
         raw,
       );
     }

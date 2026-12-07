@@ -25,6 +25,7 @@ import {
 } from "../../constants/navigation";
 import { useNotifications } from "../../features/notifications/useNotifications";
 import { NotificationsScreen } from "../../features/notifications/NotificationScreen";
+import { AttendanceScreen } from "../../screens/attendance/AttendanceScreen";
 import { PageContent } from "../../screens/conference/conferencePages";
 
 const ACCENT = "#B974FF";
@@ -403,6 +404,8 @@ export function AppDrawer({
         >
           {page === "Notifications" ? (
             <NotificationsScreen onBack={leavePage} />
+          ) : page === "Attendance" ? (
+            <AttendanceScreen onBack={leavePage} />
           ) : (
             <>
               <View className="h-14 flex-row items-center px-4">

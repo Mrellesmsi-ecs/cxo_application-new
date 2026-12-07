@@ -7,6 +7,7 @@ import { EVENT_ID } from "../constants/theme";
  * API CONFIGURATION
  * .env: EXPO_PUBLIC_API_URL=http://10.105.36.21:8001
  */
+
 export const API_URL = process.env.EXPO_PUBLIC_API_URL.replace(/\/+$/, "");
 
 const API_BASE_URL = `${API_URL}/api`;
@@ -237,6 +238,7 @@ http.interceptors.response.use(
       !error.response && // No response means it's a network/timeout issue
       originalRequest &&
       !originalRequest._retry
+      /* process.env.NODE_ENV !== "test" */
     ) {
       originalRequest._retry = true;
 
@@ -748,5 +750,182 @@ export async function saveSelectedAgendas(
     );
   } catch (error) {
     throw toApiError(error, couldnt("your agenda"));
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Attendance                                                          */
+/* (http, auth, toApiError, couldnt, isRecord, text, pick, parseTitle, */
+/* localTime, formatTime, extractList, serverMessage), so it needs no  */
+/* new imports.                                                        */
+/* ------------------------------------------------------------------ */
+
+export type AttendanceKind = "time-in" | "time-out";
+export type AttendanceStatus = "attended" | "partial" | "missed" | "absent";
+// src/services/api.ts
+export type AttendanceRecord = {
+  id: string;
+  title: string;
+  venue?: string;
+  date: string;
+  timeIn?: string;
+  timeOut?: string;
+  brand?: string;
+  status?: AttendanceStatus;
+};
+
+export type AttendanceSummary = {
+  entries: number;
+  attended: number;
+  partial: number;
+  missed: number;
+  records: AttendanceRecord[];
+};
+
+const STATUS_VALUES: AttendanceStatus[] = [
+  "attended",
+  "partial",
+  "missed",
+  "absent",
+];
+
+const normalizeStatus = (value: unknown): AttendanceStatus | undefined => {
+  const v = text(value).trim().toLowerCase();
+  return (STATUS_VALUES as string[]).includes(v)
+    ? (v as AttendanceStatus)
+    : undefined;
+};
+
+const count = (value: unknown): number => Number(value) || 0;
+
+/** "2026-12-07 14:05:00" -> "2:05 PM" */
+const clock = (value: unknown): string | undefined => {
+  const time = localTime(text(value));
+  return time ? formatTime(time) : undefined;
+};
+
+function mapAttendance(raw: unknown, index: number): AttendanceRecord | null {
+  if (!isRecord(raw)) return null;
+
+  // Session can be under `agenda`, `session`, or flattened
+  const agenda = isRecord(raw.agenda)
+    ? raw.agenda
+    : isRecord(raw.session)
+      ? raw.session
+      : raw;
+
+  const title = parseTitle(agenda.title ?? agenda.name ?? agenda.session_title);
+  if (!title) return null;
+
+  const rawId = pick(raw, ["id", "attendance_id", "uid"]);
+  const id = rawId ? String(rawId) : `attendance-${index}`;
+
+  // Brand lives in several possible fields depending on backend version
+  const brand =
+    pick(raw, ["brand", "brand_name", "company", "organizer"]) ||
+    pick(agenda, ["brand", "brand_name", "company"]);
+
+  // Status can be raw.status, raw.attendance_status, or derived from times
+  let status = normalizeStatus(
+    raw.status ?? raw.attendance_status ?? raw.state,
+  );
+
+  const timeIn = clock(raw.time_in ?? raw.timeIn ?? raw.timein);
+  const timeOut = clock(raw.time_out ?? raw.timeOut ?? raw.timeout);
+
+  // Derive status if backend doesn't provide one
+  if (!status) {
+    if (timeIn && timeOut) status = "attended";
+    else if (timeIn) status = "partial";
+    else status = "missed";
+  }
+
+  return {
+    id,
+    title,
+    venue: pick(agenda, ["venue", "location", "room"]) || undefined,
+    date: localTime(pick(agenda, ["start_time", "start"]))?.date ?? "",
+    timeIn,
+    timeOut,
+    brand: brand || undefined,
+    status,
+  };
+}
+
+/**
+ * POST /api/attendances/time-in  or  /time-out
+ * Resolves with the server's message. Every refusal ("already checked in",
+ * "agenda not found", ...) throws an ApiError that carries that message.
+ */
+export async function submitAttendance(
+  kind: AttendanceKind,
+  code: string,
+  token: string,
+): Promise<string> {
+  try {
+    const { data } = await http.post(
+      `/attendances/${kind}`,
+      { code: code.trim() },
+      auth(token),
+    );
+    return serverMessage(data) || "Done.";
+  } catch (error) {
+    throw toApiError(
+      error,
+      (status) =>
+        `Couldn't ${kind === "time-in" ? "time in" : "time out"} (${status}).`,
+    );
+  }
+}
+
+/** GET /api/attendances/attendance/{eventId}/user/{userId} */
+export async function getAttendanceSummary(
+  eventId: string | number,
+  userId: string | number,
+  token: string,
+): Promise<AttendanceSummary> {
+  try {
+    const { data } = await http.get(
+      `/attendances/attendance/${encodeURIComponent(String(eventId))}/user/${encodeURIComponent(String(userId))}`,
+      auth(token),
+    );
+
+    if (!isRecord(data)) throw new ApiError("Unexpected attendance response.");
+
+    const rawList = extractList(data, ["attendances", "data"]) ?? [];
+
+    // Defensive: only keep rows that belong to this user if the backend leaks
+    const records = rawList
+      .filter((raw) => {
+        if (!isRecord(raw)) return false;
+        const rowUserId = pick(raw, ["user_id", "user_uid", "uid"]);
+        // If no user field is present, trust the endpoint scope
+        return !rowUserId || String(rowUserId) === String(userId);
+      })
+      .map(mapAttendance)
+      .filter((r): r is AttendanceRecord => r !== null);
+
+    // Use server counts when present; otherwise derive from records
+    const counts = isRecord(data.status_counts) ? data.status_counts : null;
+    const derived = records.reduce(
+      (acc, r) => {
+        if (r.status === "attended") acc.attended += 1;
+        else if (r.status === "partial") acc.partial += 1;
+        else if (r.status === "missed" || r.status === "absent")
+          acc.missed += 1;
+        return acc;
+      },
+      { attended: 0, partial: 0, missed: 0 },
+    );
+
+    return {
+      entries: count(data.entries) || records.length,
+      attended: counts ? count(counts.attended) : derived.attended,
+      partial: counts ? count(counts.partial) : derived.partial,
+      missed: counts ? count(counts.missed) : derived.missed,
+      records,
+    };
+  } catch (error) {
+    throw toApiError(error, couldnt("your attendance"));
   }
 }
