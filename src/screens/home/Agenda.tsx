@@ -1,4 +1,11 @@
-import React, { memo, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Animated,
   Easing,
@@ -13,25 +20,26 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import AgendaSkeleton from "../../components/ui/AgendaSkeleton";
 import AsyncBoundary from "../../components/common/AsyncBoundary";
 import FadeInView from "../../components/common/FadeInView";
 import FilterChips, { ChipItem } from "../../components/common/FilterChips";
 import { useAuth } from "../../hooks/useAuth";
 import { useAsync } from "../../hooks/useAsync";
 import {
-  AgendaItemDto,
-  SpeakerDto,
   getAgendas,
   getSpeakers,
-} from "../../services/api";
+  logger,
+  type AgendaItemDto,
+  type SpeakerDto,
+} from "../../services/api/";
 import { EVENT_ID } from "../../config/config";
 import { ACCENT, BOLD, MEDIUM } from "../../constants/theme";
 
 /* ---------------------------------- helpers --------------------------------- */
 
 const ALL = "__all__";
-const COLLAPSED_COUNT = 5; // sessions shown before "See more"
-// Smooth in and out curves shared by the sheet and its content
+const COLLAPSED_COUNT = 5;
 const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 const EASE_IN = Easing.bezier(0.4, 0, 1, 1);
 const MONTHS = [
@@ -52,19 +60,16 @@ const MONTHS = [
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 type SpeakerLookup = Map<string, SpeakerDto>;
 
-// "2027-10-20" -> "Oct 20"
 const dayLabel = (date?: string) => {
   const m = date?.match(/^\d{4}-(\d{2})-(\d{2})/);
   return m ? `${MONTHS[Number(m[1]) - 1]} ${Number(m[2])}` : "";
 };
-
 const plural = (n: number) => `${n} session${n === 1 ? "" : "s"}`;
 const timeRange = (item: AgendaItemDto) =>
   item.endLabel ? `${item.startLabel} - ${item.endLabel}` : item.startLabel;
 const nameKey = (name: string) =>
   name.trim().replace(/\s+/g, " ").toLowerCase();
 
-// "Jimmy Go" -> "JG"
 function getInitials(name: string) {
   const words = name
     .trim()
@@ -75,19 +80,22 @@ function getInitials(name: string) {
   ).toUpperCase();
 }
 
-// Speakers from the API, found by name (ignoring case and extra spaces)
 function useSpeakerLookup(): SpeakerLookup {
   const { user } = useAuth();
-  const { data } = useAsync(
+  const { data, error } = useAsync(
     () => getSpeakers(EVENT_ID, user?.token),
     [user?.token],
   );
+
+  useEffect(() => {
+    if (error) logger.warn("speaker lookup failed", error);
+  }, [error]);
+
   return useMemo(
     () => new Map((data ?? []).map((s) => [nameKey(s.name), s])),
     [data],
   );
 }
-
 /* ------------------------------ small building blocks ------------------------------ */
 
 function Pill({
@@ -194,7 +202,6 @@ function Section({
   );
 }
 
-// Used for "See more / See less"
 function ToggleButton({
   expanded,
   hiddenCount,
@@ -222,7 +229,6 @@ function ToggleButton({
   );
 }
 
-// Round icon button
 function RoundButton({
   icon,
   label,
@@ -290,7 +296,6 @@ function DayTabs({
   );
 }
 
-// Rows revealed by "See more" fade and rise in one after another
 function Reveal({
   delay,
   children,
@@ -299,7 +304,6 @@ function Reveal({
   children: React.ReactNode;
 }) {
   const value = useRef(new Animated.Value(0)).current;
-
   useEffect(() => {
     Animated.timing(value, {
       toValue: 1,
@@ -309,7 +313,6 @@ function Reveal({
       useNativeDriver: true,
     }).start();
   }, [value, delay]);
-
   return (
     <Animated.View
       style={{
@@ -336,7 +339,6 @@ type RowProps = {
   onPress: (id: string) => void;
 };
 
-// memo: rows already on screen are not re-rendered when more are revealed
 const AgendaRow = memo(function AgendaRow({
   item,
   last,
@@ -355,18 +357,17 @@ const AgendaRow = memo(function AgendaRow({
           </Text>
         ) : null}
       </View>
-
-      {/* Timeline rail */}
       <View className="items-center">
         <View className="mt-4 h-3 w-3 rounded-full border-2 border-[#B974FF] bg-[#0D0A14]" />
         {!last ? <View className="w-px flex-1 bg-white/15" /> : null}
       </View>
-
       <Pressable
         onPress={() => onPress(item.id)}
         accessibilityRole="button"
         accessibilityLabel={`${item.title}, ${timeRange(item)}. Open details`}
-        className={`ml-3 flex-1 rounded-2xl border border-white/10 bg-[#1A1524] p-3 active:opacity-80 ${last ? "" : "mb-3"}`}
+        className={`ml-3 flex-1 rounded-2xl border border-white/10 bg-[#1A1524] p-3 active:opacity-80 ${
+          last ? "" : "mb-3"
+        }`}
       >
         {item.type ? (
           <Pill label={item.type} className="mb-1.5 bg-[#3B1A6B]" />
@@ -428,7 +429,6 @@ function SpeakerCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const bio = speaker?.bio;
-
   return (
     <View className="rounded-2xl border border-white/10 bg-[#1A1524] p-3">
       <View className="flex-row items-center">
@@ -446,7 +446,6 @@ function SpeakerCard({
           </Text>
         </View>
       </View>
-
       {bio ? (
         <View className="mt-3 border-t border-white/10 pt-3">
           <Text
@@ -544,7 +543,6 @@ function AgendaDetail({
   const overview = item.description?.trim();
   const hasSpeakers = item.speakers.length > 0;
 
-  // Content fades and rises a little each time the session changes
   const enter = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     enter.setValue(0);
@@ -572,7 +570,6 @@ function AgendaDetail({
           ],
         }}
       >
-        {/* Keyed so each session opens scrolled to the top */}
         <ScrollView
           key={item.id}
           showsVerticalScrollIndicator={false}
@@ -625,7 +622,6 @@ function AgendaDetail({
               ) : null}
             </View>
 
-            {/* Sections only appear when there is something to show */}
             {overview ? (
               <Section title="Topic Overview">
                 <Text
@@ -671,7 +667,6 @@ function AgendaDetail({
                 action="See All"
                 onAction={onSeeAll}
               >
-                {/* Bleeds to the screen edges while keeping the page padding */}
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -699,28 +694,34 @@ function AgendaDetail({
   );
 }
 
-// Slides up over the page, like the speaker screen
 function AgendaSheet({
   item,
   ...detail
 }: { item: AgendaItemDto | null } & Omit<DetailProps, "item">) {
   const { height } = useWindowDimensions();
   const progress = useRef(new Animated.Value(0)).current;
-  // Keep showing the last item while the sheet slides away
   const [shown, setShown] = useState<AgendaItemDto | null>(null);
 
+  // latest onClose in a ref so the close animation always calls the current one
+  const onCloseRef = useRef(detail.onClose);
+  useEffect(() => {
+    onCloseRef.current = detail.onClose;
+  }, [detail.onClose]);
+
+  // Key on item.id so re-opening the same item replays the animation
   useEffect(() => {
     if (!item) return;
     setShown(item);
+    progress.setValue(0);
     Animated.timing(progress, {
       toValue: 1,
       duration: 360,
       easing: EASE_OUT,
       useNativeDriver: true,
     }).start();
-  }, [item, progress]);
+  }, [item?.id, progress, item]);
 
-  const close = () =>
+  const close = useCallback(() => {
     Animated.timing(progress, {
       toValue: 0,
       duration: 260,
@@ -729,9 +730,10 @@ function AgendaSheet({
     }).start(({ finished }) => {
       if (finished) {
         setShown(null);
-        detail.onClose();
+        onCloseRef.current();
       }
     });
+  }, [progress]);
 
   if (!shown) return null;
 
@@ -743,7 +745,6 @@ function AgendaSheet({
       animationType="none"
       onRequestClose={close}
     >
-      {/* The page behind dims as the sheet rises */}
       <Animated.View
         pointerEvents="none"
         style={{
@@ -786,6 +787,7 @@ export default function Agenda() {
     () => getAgendas(EVENT_ID, user?.token),
     [user?.token],
   );
+
   const speakers = useSpeakerLookup();
   const [pickedDay, setPickedDay] = useState<number | null>(null);
   const [pickedVenue, setPickedVenue] = useState<string>(ALL);
@@ -806,7 +808,6 @@ export default function Agenda() {
     [items, day],
   );
 
-  // Venues for the selected day, in order of first appearance, with counts
   const venueChips = useMemo<ChipItem[]>(() => {
     const counts = new Map<string, number>();
     dayItems.forEach((i) => {
@@ -823,7 +824,6 @@ export default function Agenda() {
     ];
   }, [dayItems]);
 
-  // Falls back to "All" if the chosen venue has no sessions on this day
   const venue = venueChips.some((c) => c.key === pickedVenue)
     ? pickedVenue
     : ALL;
@@ -832,11 +832,19 @@ export default function Agenda() {
       ? dayItems
       : dayItems.filter((i) => i.location?.trim() === venue);
 
-  const selectedItem = filtered.find((i) => i.id === selectedId) ?? null;
-  const visible = showAll ? filtered : filtered.slice(0, COLLAPSED_COUNT);
-  const hiddenCount = filtered.length - COLLAPSED_COUNT;
+  // Derive the sheet item from the full list — survives filter changes
+  const selectedItem = selectedId
+    ? (items.find((i) => i.id === selectedId) ?? null)
+    : null;
 
-  // Changing the day or venue starts collapsed again
+  const visible = showAll ? filtered : filtered.slice(0, COLLAPSED_COUNT);
+  const hiddenCount = Math.max(0, filtered.length - COLLAPSED_COUNT);
+
+  // Collapse again if the list shrinks (e.g. filter change or refetch)
+  useEffect(() => {
+    if (filtered.length <= COLLAPSED_COUNT) setShowAll(false);
+  }, [filtered.length]);
+
   const selectDay = (next: number) => {
     setPickedDay(next);
     setPickedVenue(ALL);
@@ -855,69 +863,72 @@ export default function Agenda() {
         </Text>
       </View>
 
-      <AsyncBoundary
-        loading={loading}
-        error={error}
-        isEmpty={items.length === 0}
-        emptyText="The agenda isn't available yet."
-        onRetry={reload}
-      >
-        <DayTabs days={days} selected={day} onSelect={selectDay} />
+      {loading && items.length === 0 ? (
+        <AgendaSkeleton />
+      ) : (
+        <AsyncBoundary
+          loading={loading}
+          error={error}
+          isEmpty={items.length === 0}
+          emptyText="The agenda isn't available yet."
+          onRetry={reload}
+        >
+          <DayTabs days={days} selected={day} onSelect={selectDay} />
 
-        {/* Only worth showing when the day has more than one venue */}
-        {venueChips.length > 2 ? (
-          <View className="mt-3">
-            <FilterChips
-              chips={venueChips}
-              selected={venue}
-              onSelect={selectVenue}
-            />
-          </View>
-        ) : null}
-
-        <Text style={MEDIUM} className="mb-3 mt-4 px-5 text-xs text-white/50">
-          {plural(filtered.length)}
-          {venue !== ALL ? ` · ${venue}` : ""}
-        </Text>
-
-        {/* key re-runs the fade whenever day or venue changes */}
-        <FadeInView key={`${day}-${venue}`}>
-          {visible.map((item, index) => {
-            const row = (
-              <AgendaRow 
-                key={item.id}
-                item={item}
-                last={index === visible.length - 1}
-                showVenue={venue === ALL}
-                onPress={setSelectedId}
+          {venueChips.length > 2 ? (
+            <View className="mt-3">
+              <FilterChips
+                chips={venueChips}
+                selected={venue}
+                onSelect={selectVenue}
               />
-            );
-            return index < COLLAPSED_COUNT ? (
-              row
-            ) : (
-              <Reveal
-                key={item.id}
-                delay={Math.min((index - COLLAPSED_COUNT) * 40, 400)}
-              >
-                {row}
-              </Reveal>
-            );
-          })}
-        </FadeInView>
+            </View>
+          ) : null}
 
-        {hiddenCount > 0 ? (
-          <ToggleButton
-            expanded={showAll}
-            hiddenCount={hiddenCount}
-            onPress={() => setShowAll((v) => !v)}
-          />
-        ) : null}
-      </AsyncBoundary>
+          <Text style={MEDIUM} className="mb-3 mt-4 px-5 text-xs text-white/50">
+            {plural(filtered.length)}
+            {venue !== ALL ? ` · ${venue}` : ""}
+          </Text>
+
+          {/* key includes items.length so a successful refetch re-runs the fade */}
+          <FadeInView key={`${day}-${venue}-${items.length}`}>
+            {visible.map((item, index) => {
+              const row = (
+                <AgendaRow
+                  key={item.id}
+                  item={item}
+                  last={index === visible.length - 1}
+                  showVenue={venue === ALL}
+                  onPress={setSelectedId}
+                />
+              );
+              return index < COLLAPSED_COUNT ? (
+                row
+              ) : (
+                <Reveal
+                  key={item.id}
+                  delay={Math.min((index - COLLAPSED_COUNT) * 40, 400)}
+                >
+                  {row}
+                </Reveal>
+              );
+            })}
+          </FadeInView>
+
+          {hiddenCount > 0 ? (
+            <ToggleButton
+              expanded={showAll}
+              hiddenCount={hiddenCount}
+              onPress={() => setShowAll((v) => !v)}
+            />
+          ) : null}
+        </AsyncBoundary>
+      )}
 
       <AgendaSheet
         item={selectedItem}
         speakers={speakers}
-        others={filtered.filter((i) => i.id !== selectedId)}
+        others={items.filter((i) => i.id !== selectedId)}
         onSelect={setSelectedId}
         onSeeAll={() => setSelectedId(null)}
         onClose={() => setSelectedId(null)}

@@ -1,13 +1,5 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Animated,
   Image,
   Pressable,
@@ -15,23 +7,23 @@ import {
   Text,
   View,
 } from "react-native";
-
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
-import { getBrands, BrandDto, SponsorTier } from "../../services/api";
+import AsyncBoundary from "../../components/common/AsyncBoundary";
 import { EVENT_ID } from "../../constants/theme";
+import { useAsync } from "../../hooks/useAsync";
+import { useAuth } from "../../hooks/useAuth";
+import {
+  getBrands,
+  TIERS,
+  type BrandDto,
+  type SponsorTier,
+} from "../../services/api";
+
 // --------------------------------------------------
 // CONSTANTS
 // --------------------------------------------------
-
-const TIERS: SponsorTier[] = [
-  "Platinum",
-  "Gold",
-  "Silver",
-  "Bronze",
-  "Exhibitor",
-];
 
 const FILTERS = ["All Sponsors", ...TIERS] as const;
 
@@ -50,8 +42,6 @@ const PAGE_SIZE = 9;
 const EXPAND_DELAY = 900;
 // Logo card height: raise it for bigger cards, lower it for smaller ones
 const CARD_HEIGHT = 80;
-
-const ACCENT = "#B974FF";
 
 const FONT = {
   regular: "Poppins_400Regular",
@@ -272,330 +262,122 @@ function ExpandButton({ expanded, onPress }: ExpandButtonProps) {
 }
 
 // --------------------------------------------------
+// SEE MORE STATE
+// --------------------------------------------------
+
+type ExpandState = "collapsed" | "expanding" | "expanded";
+
+function useExpandable() {
+  const [state, setState] = useState<ExpandState>("collapsed");
+
+  // Shows skeletons briefly before revealing everything
+  useEffect(() => {
+    if (state !== "expanding") return;
+    const timer = setTimeout(() => setState("expanded"), EXPAND_DELAY);
+    return () => clearTimeout(timer);
+  }, [state]);
+
+  return {
+    isExpanded: state === "expanded",
+    isExpanding: state === "expanding",
+    toggle: () =>
+      setState((s) => (s === "collapsed" ? "expanding" : "collapsed")),
+    collapse: () => setState("collapsed"),
+  };
+}
+
+// --------------------------------------------------
 // MAIN SPONSORS COMPONENT
 // --------------------------------------------------
+
+const byTier = (a: Sponsor, b: Sponsor) =>
+  TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier);
 
 export default function Sponsors({
   eventId = EVENT_ID,
   token,
   sponsors: initialSponsors,
 }: SponsorsProps) {
+  const { user } = useAuth();
+  const authToken = token ?? user?.token;
+
+  const { data, loading, error, reload } = useAsync(
+    async () =>
+      initialSponsors ?? getBrands(eventId, undefined, undefined, authToken),
+    [eventId, authToken, initialSponsors],
+  );
+
   const [selected, setSelected] = useState<SponsorFilter>("All Sponsors");
+  const { isExpanded, isExpanding, toggle, collapse } = useExpandable();
 
-  const [brands, setBrands] = useState<Sponsor[]>([]);
+  const sponsors = useMemo(() => [...(data ?? [])].sort(byTier), [data]);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const filtered =
+    selected === "All Sponsors"
+      ? sponsors
+      : sponsors.filter((sponsor) => sponsor.tier === selected);
 
-  const [expanded, setExpanded] = useState(false);
-  const [isExpanding, setIsExpanding] = useState(false);
+  const visible = isExpanded ? filtered : filtered.slice(0, PAGE_SIZE);
 
-  const [retryCount, setRetryCount] = useState(0);
-
-  const expandTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // ------------------------------------------------
-  // FETCH SPONSORS
-  // ------------------------------------------------
-
-  useEffect(() => {
-    let mounted = true;
-
-    const fetchSponsors = async () => {
-      if (initialSponsors) {
-        setBrands(initialSponsors);
-        setLoading(false);
-        setError(null);
-        setExpanded(false);
-        setIsExpanding(false);
-        return;
-      }
-
-      if (!eventId) {
-        setBrands([]);
-        setLoading(false);
-        setError("Event ID is required.");
-        return;
-      }
-
-      try {
-        setLoading(true);
-        setError(null);
-        setExpanded(false);
-        setIsExpanding(false);
-
-        const result = await getBrands(eventId, undefined, token);
-
-        if (mounted) {
-          setBrands(result);
-        }
-      } catch (err) {
-        console.error("Failed to fetch sponsors:", err);
-
-        if (mounted) {
-          setError("Unable to load sponsors. Please try again.");
-        }
-      } finally {
-        if (mounted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    fetchSponsors();
-
-    return () => {
-      mounted = false;
-    };
-  }, [eventId, token, initialSponsors, retryCount]);
-
-  // ------------------------------------------------
-  // CLEAN UP EXPANSION TIMER
-  // ------------------------------------------------
-
-  useEffect(() => {
-    return () => {
-      if (expandTimeoutRef.current) {
-        clearTimeout(expandTimeoutRef.current);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    // Wait 1 second before loading sponsors so it doesn't crash the dev server alongside other requests
-    const timer = setTimeout(() => {
-      // your fetch logic here
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // ------------------------------------------------
-  // SORT SPONSORS BY TIER
-  // ------------------------------------------------
-
-  const sortedSponsors = useMemo(() => {
-    return [...brands].sort((a, b) => {
-      const aIndex = TIERS.indexOf(a.tier as SponsorTier);
-      const bIndex = TIERS.indexOf(b.tier as SponsorTier);
-
-      const safeAIndex = aIndex === -1 ? TIERS.length : aIndex;
-      const safeBIndex = bIndex === -1 ? TIERS.length : bIndex;
-
-      return safeAIndex - safeBIndex;
-    });
-  }, [brands]);
-
-  // ------------------------------------------------
-  // FILTER SPONSORS
-  // ------------------------------------------------
-
-  const filteredSponsors = useMemo(() => {
-    if (selected === "All Sponsors") {
-      return sortedSponsors;
-    }
-
-    return sortedSponsors.filter((sponsor) => sponsor.tier === selected);
-  }, [sortedSponsors, selected]);
-
-  // ------------------------------------------------
-  // PAGINATION
-  // ------------------------------------------------
-
-  const visibleSponsors = expanded
-    ? filteredSponsors
-    : filteredSponsors.slice(0, PAGE_SIZE);
-
-  const hasMore = filteredSponsors.length > PAGE_SIZE;
-
-  // ------------------------------------------------
-  // FILTER HANDLER
-  // ------------------------------------------------
-
-  const handleFilterChange = useCallback((filter: SponsorFilter) => {
-    if (expandTimeoutRef.current) {
-      clearTimeout(expandTimeoutRef.current);
-      expandTimeoutRef.current = null;
-    }
-
-    setIsExpanding(false);
-    setExpanded(false);
+  const selectFilter = (filter: SponsorFilter) => {
+    collapse();
     setSelected(filter);
-  }, []);
-
-  // ------------------------------------------------
-  // SEE MORE / SEE LESS HANDLER
-  // ------------------------------------------------
-
-  const handleExpandToggle = useCallback(() => {
-    // Collapse immediately
-    if (expanded || isExpanding) {
-      if (expandTimeoutRef.current) {
-        clearTimeout(expandTimeoutRef.current);
-        expandTimeoutRef.current = null;
-      }
-
-      setExpanded(false);
-      setIsExpanding(false);
-      return;
-    }
-
-    // Show animated skeletons
-    setIsExpanding(true);
-
-    // Reveal all sponsors after 900ms
-    expandTimeoutRef.current = setTimeout(() => {
-      setExpanded(true);
-      setIsExpanding(false);
-      expandTimeoutRef.current = null;
-    }, EXPAND_DELAY);
-  }, [expanded, isExpanding]);
-
-  // ------------------------------------------------
-  // RETRY HANDLER
-  // ------------------------------------------------
-
-  const handleRetry = useCallback(() => {
-    setRetryCount((previous) => previous + 1);
-  }, []);
-
-  // ------------------------------------------------
-  // LOADING STATE
-  // ------------------------------------------------
-
-  if (loading) {
-    return (
-      <View className="items-center justify-center py-10">
-        <ActivityIndicator size="large" color={ACCENT} />
-
-        <Text
-          className="mt-3"
-          style={{
-            fontFamily: FONT.regular,
-            fontSize: 12,
-            color: "#B8B8C5",
-          }}
-        >
-          Loading sponsors...
-        </Text>
-      </View>
-    );
-  }
-
-  // ------------------------------------------------
-  // ERROR STATE
-  // ------------------------------------------------
-
-  if (error) {
-    return (
-      <View className="items-center justify-center px-6 py-10">
-        <Ionicons name="alert-circle-outline" size={34} color="#EF7777" />
-
-        <Text
-          className="mt-3 text-center"
-          style={{
-            fontFamily: FONT.medium,
-            fontSize: 13,
-            color: "#FFFFFF",
-          }}
-        >
-          {error}
-        </Text>
-
-        <Pressable
-          onPress={handleRetry}
-          className="mt-4 rounded-full bg-purple-600 px-5 py-2.5"
-        >
-          <Text
-            style={{
-              fontFamily: FONT.medium,
-              fontSize: 11,
-              color: "#FFFFFF",
-            }}
-          >
-            Try Again
-          </Text>
-        </Pressable>
-      </View>
-    );
-  }
-
-  // ------------------------------------------------
-  // EMPTY STATE
-  // ------------------------------------------------
-
-  if (brands.length === 0) {
-    return (
-      <View className="items-center justify-center py-10">
-        <Ionicons name="business-outline" size={36} color="#888899" />
-
-        <Text
-          className="mt-3"
-          style={{
-            fontFamily: FONT.regular,
-            fontSize: 12,
-            color: "#B8B8C5",
-          }}
-        >
-          No sponsors available yet.
-        </Text>
-      </View>
-    );
-  }
-
-  // ------------------------------------------------
-  // MAIN UI
-  // ------------------------------------------------
+  };
 
   return (
-    <View className="w-full">
-      {/* HEADER */}
-      <View className="flex-row items-center justify-between px-4 py-5">
-        <View>
-          <Text
-            style={{
-              fontFamily: FONT.bold,
-              fontSize: 18,
-              color: "#FFFFFF",
-            }}
-          >
-            Our Sponsors
-          </Text>
+    <AsyncBoundary
+      loading={loading}
+      error={error}
+      isEmpty={sponsors.length === 0}
+      emptyText="No sponsors available yet."
+      onRetry={reload}
+    >
+      <View className="w-full">
+        {/* HEADER */}
+        <View className="flex-row items-center justify-between px-4 py-5">
+          <View>
+            <Text
+              style={{
+                fontFamily: FONT.bold,
+                fontSize: 18,
+                color: "#FFFFFF",
+              }}
+            >
+              Our Sponsors
+            </Text>
 
-          <Text
-            style={{
-              fontFamily: FONT.regular,
-              fontSize: 11,
-              color: "#A5A5B5",
-              marginTop: 3,
-            }}
-          >
-            {filteredSponsors.length}{" "}
-            {filteredSponsors.length === 1 ? "Sponsor" : "Sponsors"}
-          </Text>
+            <Text
+              style={{
+                fontFamily: FONT.regular,
+                fontSize: 11,
+                color: "#A5A5B5",
+                marginTop: 3,
+              }}
+            >
+              {filtered.length} {filtered.length === 1 ? "Sponsor" : "Sponsors"}
+            </Text>
+          </View>
         </View>
+
+        {/* FILTERS */}
+        <FilterGroup selected={selected} onSelect={selectFilter} />
+
+        {/* SPONSOR GRID */}
+        {isExpanding ? (
+          <SponsorSkeletonGrid />
+        ) : (
+          <View className="flex-row flex-wrap">
+            {visible.map((sponsor) => (
+              <SponsorCard key={sponsor.id} sponsor={sponsor} />
+            ))}
+          </View>
+        )}
+
+        {/* SEE MORE / SEE LESS */}
+        {filtered.length > PAGE_SIZE && !isExpanding && (
+          <ExpandButton expanded={isExpanded} onPress={toggle} />
+        )}
       </View>
-
-      {/* FILTERS */}
-      <FilterGroup selected={selected} onSelect={handleFilterChange} />
-
-      {/* SPONSOR GRID */}
-      {isExpanding ? (
-        <SponsorSkeletonGrid />
-      ) : (
-        <View className="flex-row flex-wrap">
-          {visibleSponsors.map((sponsor, index) => (
-            <SponsorCard
-              key={sponsor.id ?? `${sponsor.name}-${index}`}
-              sponsor={sponsor}
-            />
-          ))}
-        </View>
-      )}
-
-      {/* SEE MORE / SEE LESS */}
-      {hasMore && !isExpanding && (
-        <ExpandButton expanded={expanded} onPress={handleExpandToggle} />
-      )}
-    </View>
+    </AsyncBoundary>
   );
 }

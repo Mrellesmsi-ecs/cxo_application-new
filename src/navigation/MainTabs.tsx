@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
     borderRadius: 33,
     overflow: "hidden",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.25)",
+    borderColor: "rgba(255,255,255,0.15)",
   },
   fill: {
     position: "absolute",
@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
     left: 0,
   },
   tint: {
-    backgroundColor: "rgba(90,90,100,0.55)",
+    backgroundColor: "rgba(35,35,45,0.7)",
   },
   row: {
     flex: 1,
