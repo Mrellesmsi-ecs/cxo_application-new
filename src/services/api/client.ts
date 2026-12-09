@@ -63,6 +63,7 @@ http.interceptors.response.use(
 
     logger.warn(`✕ ${describe(config)}`, {
       status: response?.status ?? "NETWORK ERROR",
+      code: error.code,
       message,
       server: response?.data,
       sent: redact(config?.data),
@@ -89,10 +90,12 @@ export async function request<T>(
     throw toApiError(error, fallback);
   }
 }
-
-export const getData = async (path: string, token?: string): Promise<unknown> =>
-  (await http.get(path, withAuth(token))).data;
-
+export const getData = async (
+  path: string,
+  token?: string,
+  timeout = TIMEOUT_MS,
+): Promise<unknown> =>
+  (await http.get(path, { ...withAuth(token), timeout })).data;
 /**
  * Dedupes concurrent GETs to the same path+token so a screen that mounts
  * two hooks (e.g. Agenda + useSpeakerLookup) fires one request, not two.

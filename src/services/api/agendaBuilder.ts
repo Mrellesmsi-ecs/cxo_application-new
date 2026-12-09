@@ -67,7 +67,11 @@ export const getAgendaBuilderItems = (
   emptyIfNotFound(
     request(couldntLoad("the agenda"), async () => {
       // 1. You MUST fetch the data first!
-      const data = await getData(endpoint("agenda-builder", eventId), token);
+      const data = await getData(
+        endpoint("agenda-builder", eventId),
+        token,
+        45_000,
+      );
 
       // 2. Safely parse it
       const rootData = asRecord(data);
