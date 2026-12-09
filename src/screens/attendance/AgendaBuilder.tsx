@@ -39,7 +39,7 @@ import {
 import { useAuth } from "../../hooks/useAuth";
 import { useDebouncedSearch } from "../../hooks/useDebounced";
 import { ACCENT, MEDIUM, BOLD, EVENT_ID } from "../../constants/theme";
-
+import PullToRefresh from "@/components/layout/PullTabRefresh";
 if (
   Platform.OS === "android" &&
   UIManager.setLayoutAnimationEnabledExperimental
@@ -153,24 +153,30 @@ function useAgendaBuilder() {
     setLoading(true);
     setError(null);
     try {
-      const [list, saved] = await Promise.all([
-        getAgendaBuilderItems(EVENT_ID, token),
-        token ? getSelectedAgendas(EVENT_ID, token) : Promise.resolve([]),
-      ]);
+      // Sequential: don't hammer a slow/single-threaded backend
+      const list = await getAgendaBuilderItems(EVENT_ID, token);
       setItems(list);
-      setSelected(new Set(saved));
-      setDirty(false);
-      setSaveError(null);
       setActiveDay((prev) =>
         list.some((i) => i.day === prev) ? prev : (list[0]?.day ?? 1),
       );
+
+      let saved: string[] = [];
+      if (token) {
+        try {
+          saved = await getSelectedAgendas(EVENT_ID, token);
+        } catch {
+          // Non-fatal: show the agenda even if saved picks fail to load
+        }
+      }
+      setSelected(new Set(saved));
+      setDirty(false);
+      setSaveError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load the agenda.");
     } finally {
       setLoading(false);
     }
   }, [token, authLoading]);
-
   useEffect(() => {
     load();
   }, [load]);

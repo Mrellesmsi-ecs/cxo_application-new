@@ -8,3 +8,5 @@ export { API_URL } from "./config";
 export { ApiError } from "./errors";
 export * from "./speakers";
 export { logger } from "./logger";
+
+export * from "./booths";

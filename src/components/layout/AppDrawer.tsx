@@ -6,7 +6,6 @@ import {
   PanResponder,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
   useWindowDimensions,
@@ -26,6 +25,7 @@ import {
 import { useNotifications } from "../../features/notifications/useNotifications";
 import { NotificationsScreen } from "../../features/notifications/NotificationScreen";
 import { AttendanceScreen } from "../../screens/attendance/AttendanceScreen";
+import { BoothScreen } from "../../screens/attendance/BoothScreen"; // ← NEW
 import { PageContent } from "../../screens/conference/conferencePages";
 
 const ACCENT = "#B974FF";
@@ -132,13 +132,9 @@ export function AppDrawer({
   const goTo = (route: string) => {
     close(() => {
       if (!rootNavigation) return;
-
       if (route === "AgendaBuilder") {
-        // Root stack screen
         rootNavigation.navigate("AgendaBuilder" as never);
       } else {
-        // Nested tab screen
-        // We cast navigate to bypass the strict param types for nested navigators
         (rootNavigation.navigate as any)("MainTabs", { screen: route });
       }
     });
@@ -192,7 +188,6 @@ export function AppDrawer({
         />
       </Animated.View>
 
-      {/* 🚨 FIX 1: Change `flex: 1` to `height: "100%"` so it always fills the screen height */}
       <Animated.View
         {...responder.panHandlers}
         style={{
@@ -244,7 +239,6 @@ export function AppDrawer({
           </View>
         </LinearGradient>
 
-        {/* 🚨 FIX 2: Add `flex: 1` so the scrollview pushes the Log Out button to the bottom */}
         <ScrollView
           style={{ flex: 1 }}
           showsVerticalScrollIndicator={false}
@@ -284,10 +278,14 @@ export function AppDrawer({
                       onPress={() =>
                         item.page ? setPage(item.page) : goTo(item.route!)
                       }
-                      className={`h-12 flex-row items-center rounded-2xl px-3 active:bg-white/5 ${active ? "bg-[#241640]" : ""}`}
+                      className={`h-12 flex-row items-center rounded-2xl px-3 active:bg-white/5 ${
+                        active ? "bg-[#241640]" : ""
+                      }`}
                     >
                       <View
-                        className={`h-9 w-9 items-center justify-center rounded-xl ${active ? "bg-[#B974FF]" : "bg-[#1A1524]"}`}
+                        className={`h-9 w-9 items-center justify-center rounded-xl ${
+                          active ? "bg-[#B974FF]" : "bg-[#1A1524]"
+                        }`}
                       >
                         <Ionicons
                           name={item.icon}
@@ -349,7 +347,9 @@ export function AppDrawer({
                         if (item.screen) goTo(item.screen);
                         else if (item.page) setPage(item.page);
                       }}
-                      className={`h-11 flex-row items-center rounded-xl px-3 active:bg-white/5 ${active ? "bg-[#241640]" : ""}`}
+                      className={`h-11 flex-row items-center rounded-xl px-3 active:bg-white/5 ${
+                        active ? "bg-[#241640]" : ""
+                      }`}
                     >
                       <Ionicons
                         name={item.icon}
@@ -377,7 +377,6 @@ export function AppDrawer({
           </View>
         </ScrollView>
 
-        {/* Logout stays fixed at the bottom */}
         <View
           style={{ paddingBottom: Math.max(insets.bottom, 16) }}
           className="border-t border-white/10 px-4 pt-3"
@@ -394,7 +393,6 @@ export function AppDrawer({
         </View>
       </Animated.View>
 
-      {/* 🚨 FIX 3: Make the full-screen page overlay absolute and cover everything */}
       {page && (
         <Animated.View
           style={[
@@ -406,6 +404,8 @@ export function AppDrawer({
             <NotificationsScreen onBack={leavePage} />
           ) : page === "Attendance" ? (
             <AttendanceScreen onBack={leavePage} />
+          ) : page === "Exhibit Booth" ? (
+            <BoothScreen onBack={leavePage} /> // ← NEW
           ) : (
             <>
               <View className="h-14 flex-row items-center px-4">
@@ -433,7 +433,6 @@ export function AppDrawer({
         </Animated.View>
       )}
 
-      {/* Confirm Sign Out */}
       {confirming && (
         <View
           style={[fill, { zIndex: 60 }]}

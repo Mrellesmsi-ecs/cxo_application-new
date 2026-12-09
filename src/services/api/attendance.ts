@@ -131,8 +131,10 @@ export const getAttendanceSummary = (
     if (!isRecord(data)) throw new ApiError("Unexpected attendance response.");
 
     const rows = extractList(data, ["attendances", "data"]) ?? [];
+    console.log("ATTENDANCE raw rows:", rows); 
+    console.log("ATTENDANCE userId:", userId);  
     const records = mapRecords(rows.filter(belongsTo(userId)), mapAttendance);
-
+console.log("ATTENDANCE mapped:", records.length, "of", rows.length);
     return {
       entries: Number(data.entries) || records.length,
       ...summarizeCounts(data.status_counts, records),

@@ -1,11 +1,10 @@
-import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
+import React, { memo, useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
   ListRenderItem,
   Pressable,
   RefreshControl,
-  SectionList,
   Text,
   View,
 } from "react-native";
@@ -13,19 +12,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAttendance } from "../../hooks/useAttendance";
-import { useAuth } from "../../hooks/useAuth";
-import {
-  getBoothAttendances,
-  type AttendanceRecord,
-  type AttendanceStatus,
-  type BoothAttendanceRecord,
-} from "../../services/api";
+import type { AttendanceRecord, AttendanceStatus } from "../../services/api";
 import { ACCENT, BOLD, MEDIUM } from "../../constants/theme";
-import { EVENT_ID } from "../../constants/theme";
-
-/* ==========================================================================
-   CONSTANTS & HELPERS
-   ========================================================================== */
 
 const SEMI = { fontFamily: "Poppins_600SemiBold" };
 
@@ -54,55 +42,6 @@ const STATUS_STYLE: Record<
     label: "Absent",
   },
 };
-
-type TabType = "sessions" | "exhibits";
-
-/* ==========================================================================
-   UI COMPONENTS
-   ========================================================================== */
-
-const TabSwitcher = memo(function TabSwitcher({
-  activeTab,
-  onChange,
-}: {
-  activeTab: TabType;
-  onChange: (tab: TabType) => void;
-}) {
-  return (
-    <View className="mx-5 mb-4 flex-row rounded-full bg-[#1A1524] p-1">
-      <Pressable
-        onPress={() => onChange("sessions")}
-        className={`flex-1 items-center justify-center rounded-full py-2.5 ${
-          activeTab === "sessions" ? "bg-[#B974FF]" : ""
-        }`}
-      >
-        <Text
-          style={activeTab === "sessions" ? BOLD : SEMI}
-          className={`text-[13px] ${
-            activeTab === "sessions" ? "text-[#1A0B2E]" : "text-white/60"
-          }`}
-        >
-          Sessions
-        </Text>
-      </Pressable>
-      <Pressable
-        onPress={() => onChange("exhibits")}
-        className={`flex-1 items-center justify-center rounded-full py-2.5 ${
-          activeTab === "exhibits" ? "bg-[#B974FF]" : ""
-        }`}
-      >
-        <Text
-          style={activeTab === "exhibits" ? BOLD : SEMI}
-          className={`text-[13px] ${
-            activeTab === "exhibits" ? "text-[#1A0B2E]" : "text-white/60"
-          }`}
-        >
-          Exhibits
-        </Text>
-      </Pressable>
-    </View>
-  );
-});
 
 const StatTile = memo(function StatTile({
   label,
@@ -232,77 +171,8 @@ const SessionRow = memo(function SessionRow({
   );
 });
 
-const ExhibitTimelineRow = memo(function ExhibitTimelineRow({
-  item,
-  index,
-  section,
-}: {
-  item: BoothAttendanceRecord;
-  index: number;
-  section: { data: BoothAttendanceRecord[] };
-}) {
-  const isLastInSection = index === section.data.length - 1;
-
-  return (
-    <View className="flex-row">
-      {/* Timeline Line & Dot */}
-      <View className="w-10 items-center">
-        <View className="h-3 w-3 rounded-full bg-[#B974FF] border-2 border-[#0D0A14] mt-5 z-10" />
-        {!isLastInSection && (
-          <View className="w-[2px] flex-1 bg-white/10 my-1" />
-        )}
-      </View>
-
-      {/* Content Card */}
-      <View
-        className={`flex-1 rounded-2xl border border-white/5 bg-[#1A1524] p-4 ${
-          isLastInSection ? "mb-6" : "mb-3"
-        }`}
-      >
-        <View className="flex-row justify-between items-start mb-1">
-          <Text
-            style={BOLD}
-            className="text-base text-white flex-1 mr-2"
-            numberOfLines={1}
-          >
-            {item.brandName}
-          </Text>
-          <Text style={SEMI} className="text-[#B974FF] text-xs">
-            {item.scannedAt}
-          </Text>
-        </View>
-
-        {!!item.boothName && (
-          <View className="flex-row items-center mt-1">
-            <Ionicons name="location-outline" size={13} color={ACCENT} />
-            <Text style={MEDIUM} className="text-white/60 text-[11px] ml-1">
-              {item.boothName}
-            </Text>
-          </View>
-        )}
-
-        {!!item.pmName && (
-          <View className="flex-row items-center mt-1">
-            <Ionicons name="person-outline" size={13} color={ACCENT} />
-            <Text style={MEDIUM} className="text-white/60 text-[11px] ml-1">
-              Scanned by {item.pmName}
-            </Text>
-          </View>
-        )}
-      </View>
-    </View>
-  );
-});
-
-/* ==========================================================================
-   SCREEN
-   ========================================================================== */
-
 export function AttendanceScreen({ onBack }: { onBack: () => void }) {
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
-
-  // Session Attendance Hook
   const {
     summary,
     loading: loadingSessions,
@@ -310,81 +180,18 @@ export function AttendanceScreen({ onBack }: { onBack: () => void }) {
     reload: reloadSessions,
   } = useAttendance();
 
-  // Exhibit State
-  const [activeTab, setActiveTab] = useState<TabType>("sessions");
-  const [exhibits, setExhibits] = useState<BoothAttendanceRecord[]>([]);
-  const [loadingExhibits, setLoadingExhibits] = useState(false);
-  const [refreshingExhibits, setRefreshingExhibits] = useState(false);
-  const [errorExhibits, setErrorExhibits] = useState<string | null>(null);
+  // DEBUG — remove once the empty-list cause is found
+  console.log("ATTENDANCE summary:", summary);
 
-  const eventId = (user as any)?.eventId ?? EVENT_ID;
-  const userId = user?.id;
-  const token = user?.token;
-
-  // Fetch Exhibits when tab is selected
-  const loadExhibits = useCallback(
-    async (isRefresh = false) => {
-      if (!token || !userId) return;
-      if (isRefresh) setRefreshingExhibits(true);
-      else setLoadingExhibits(true);
-
-      setErrorExhibits(null);
-      try {
-        const data = await getBoothAttendances(eventId, userId, token);
-        setExhibits(data);
-      } catch (e: any) {
-        setErrorExhibits(e.message || "Failed to load exhibit visits.");
-      } finally {
-        setLoadingExhibits(false);
-        setRefreshingExhibits(false);
-      }
-    },
-    [eventId, userId, token],
-  );
-
-  useEffect(() => {
-    if (activeTab === "exhibits" && exhibits.length === 0 && !loadingExhibits) {
-      loadExhibits();
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await reloadSessions();
+    } finally {
+      setRefreshing(false);
     }
-  }, [activeTab, exhibits.length, loadingExhibits, loadExhibits]);
-
-  // Group exhibits by date
-  const exhibitSections = useMemo(() => {
-    const grouped = exhibits.reduce(
-      (acc, record) => {
-        const key = record.date || "Unknown Date";
-        if (!acc[key]) acc[key] = [];
-        acc[key].push(record);
-        return acc;
-      },
-      {} as Record<string, BoothAttendanceRecord[]>,
-    );
-
-    return Object.keys(grouped)
-      .sort((a, b) => b.localeCompare(a)) // Descending dates
-      .map((date) => {
-        let title = "Recent Visits";
-        if (date !== "Unknown Date") {
-          try {
-            const d = new Date(date);
-            title = d.toLocaleDateString("en-US", {
-              weekday: "long",
-              month: "long",
-              day: "numeric",
-              year: "numeric",
-            });
-          } catch {
-            title = date;
-          }
-        }
-        return {
-          title,
-          data: grouped[date].sort((a, b) =>
-            b.scannedAt.localeCompare(a.scannedAt),
-          ),
-        };
-      });
-  }, [exhibits]);
+  }, [reloadSessions]);
 
   const stats = useMemo(
     () =>
@@ -399,8 +206,7 @@ export function AttendanceScreen({ onBack }: { onBack: () => void }) {
     [summary],
   );
 
-  // --- SESSIONS: Renderers ---
-  const sessionHeader = useMemo(
+  const header = useMemo(
     () => (
       <View className="px-5 pb-2 pt-4">
         {stats.length > 0 && (
@@ -428,7 +234,7 @@ export function AttendanceScreen({ onBack }: { onBack: () => void }) {
     [],
   );
 
-  const emptySessions = useMemo(() => {
+  const empty = useMemo(() => {
     if (loadingSessions) {
       return (
         <View className="items-center py-10">
@@ -467,96 +273,18 @@ export function AttendanceScreen({ onBack }: { onBack: () => void }) {
         <Text style={MEDIUM} className="mt-3 text-center text-xs text-white/50">
           No session attendance found.
         </Text>
+        <Text
+          style={MEDIUM}
+          className="mt-1 text-center text-[10px] text-white/30"
+        >
+          Pull down to refresh.
+        </Text>
       </View>
     );
   }, [loadingSessions, errorSessions, reloadSessions]);
 
-  // --- EXHIBITS: Renderers ---
-  const renderExhibitSectionHeader = useCallback(
-    ({ section }: { section: { title: string } }) => (
-      <View className="mb-3 mt-2 ml-10">
-        <Text
-          style={SEMI}
-          className="text-white/40 text-xs uppercase tracking-wider"
-        >
-          {section.title}
-        </Text>
-      </View>
-    ),
-    [],
-  );
-
-  const renderExhibitItem = useCallback(
-    ({
-      item,
-      index,
-      section,
-    }: {
-      item: BoothAttendanceRecord;
-      index: number;
-      section: any;
-    }) => <ExhibitTimelineRow item={item} index={index} section={section} />,
-    [],
-  );
-
-  const emptyExhibits = useMemo(() => {
-    if (loadingExhibits) {
-      return (
-        <View className="items-center justify-center pt-10">
-          <ActivityIndicator size="large" color={ACCENT} />
-          <Text style={MEDIUM} className="mt-4 text-white/50 text-xs">
-            Syncing your passport...
-          </Text>
-        </View>
-      );
-    }
-    if (errorExhibits) {
-      return (
-        <View className="mx-5 mt-4 items-center rounded-2xl border border-red-500/20 bg-red-500/10 p-6">
-          <Ionicons name="cloud-offline-outline" size={32} color="#F87171" />
-          <Text
-            style={MEDIUM}
-            className="mt-3 text-center text-xs text-white/60"
-          >
-            {errorExhibits}
-          </Text>
-          <Pressable
-            onPress={() => loadExhibits()}
-            className="mt-4 rounded-full bg-[#F87171] px-5 py-2"
-          >
-            <Text style={BOLD} className="text-xs text-[#1A0B2E]">
-              Try Again
-            </Text>
-          </Pressable>
-        </View>
-      );
-    }
-    return (
-      <View className="items-center justify-center pt-16 px-6">
-        <View className="h-20 w-20 items-center justify-center rounded-full bg-[#1A1524] mb-4">
-          <Ionicons
-            name="map-outline"
-            size={40}
-            color="rgba(255,255,255,0.2)"
-          />
-        </View>
-        <Text style={BOLD} className="text-lg text-white text-center">
-          No Exhibits Visited Yet
-        </Text>
-        <Text
-          style={MEDIUM}
-          className="mt-2 text-center text-xs text-white/50 leading-5"
-        >
-          Visit sponsor booths and ask them to scan your QR code to start
-          filling your exhibit passport.
-        </Text>
-      </View>
-    );
-  }, [loadingExhibits, errorExhibits, loadExhibits]);
-
   return (
     <View className="flex-1 bg-[#0D0A14]">
-      {/* HEADER */}
       <View className="h-14 flex-row items-center px-4">
         <Pressable
           onPress={onBack}
@@ -571,45 +299,25 @@ export function AttendanceScreen({ onBack }: { onBack: () => void }) {
         </Text>
       </View>
 
-      {/* TABS */}
-      <TabSwitcher activeTab={activeTab} onChange={setActiveTab} />
-
-      {/* CONTENT */}
-      {activeTab === "sessions" ? (
-        <FlatList
-          data={summary?.records ?? []}
-          keyExtractor={(record) => record.id}
-          renderItem={renderSessionItem}
-          ListHeaderComponent={sessionHeader}
-          ListEmptyComponent={emptySessions}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{
-            paddingBottom: insets.bottom + 40,
-            paddingHorizontal: 20,
-          }}
-        />
-      ) : (
-        <SectionList
-          sections={exhibitSections}
-          keyExtractor={(item) => item.id}
-          renderItem={renderExhibitItem}
-          renderSectionHeader={renderExhibitSectionHeader}
-          contentContainerStyle={{
-            paddingBottom: insets.bottom + 40,
-            paddingHorizontal: 20,
-          }}
-          showsVerticalScrollIndicator={false}
-          stickySectionHeadersEnabled={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshingExhibits}
-              onRefresh={() => loadExhibits(true)}
-              tintColor={ACCENT}
-            />
-          }
-          ListEmptyComponent={emptyExhibits}
-        />
-      )}
+      <FlatList
+        data={summary?.records ?? []}
+        keyExtractor={(record) => record.id}
+        renderItem={renderSessionItem}
+        ListHeaderComponent={header}
+        ListEmptyComponent={empty}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          paddingBottom: insets.bottom + 40,
+          paddingHorizontal: 20,
+        }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={ACCENT}
+          />
+        }
+      />
     </View>
   );
 }
