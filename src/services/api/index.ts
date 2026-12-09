@@ -10,3 +10,4 @@ export * from "./speakers";
 export { logger } from "./logger";
 
 export * from "./booths";
+export * from "./Search";
