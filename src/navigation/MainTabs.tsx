@@ -11,6 +11,7 @@ import HomeScreen from "../screens/home/HomeScreen";
 import SearchScreen from "../screens/search/SearchScreen";
 import EventsScreen from "../screens/events/EventScreen";
 import ProfileScreen from "../screens/profile/ProfileScreen";
+import MessageScreen from "../screens/message/MessageScreen";
 import type { MainTabParamList } from "../types";
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -19,6 +20,7 @@ const INACTIVE = "#FFFFFF";
 const ICONS = {
   Home: ["home", "home-outline"],
   Search: ["search", "search-outline"],
+  Messages: ["chatbubble", "chatbubble-outline"],
   Events: ["ticket", "ticket-outline"],
   Profile: ["person", "person-outline"],
 } as const;
@@ -107,12 +109,13 @@ export default function MainTabs() {
   return (
     <Tab.Navigator
       screenOptions={{
-        headerShown: false, // Hidden because we render AppHeader in RootNavigator
+        headerShown: false,
       }}
       tabBar={(props) => <GlassTabBar {...props} />}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
       <Tab.Screen name="Search" component={SearchScreen} />
+      <Tab.Screen name="Messages" component={MessageScreen} />
       <Tab.Screen name="Events" component={EventsScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>

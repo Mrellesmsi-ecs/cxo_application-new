@@ -1,257 +1,24 @@
-import React, {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import {
-  Animated,
-  Easing,
-  Image,
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Animated, Pressable, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AgendaSkeleton from "../../components/ui/AgendaSkeleton";
 import AsyncBoundary from "../../components/common/AsyncBoundary";
 import FadeInView from "../../components/common/FadeInView";
 import FilterChips, { ChipItem } from "../../components/common/FilterChips";
+import { AgendaRow } from "../home/agenda/AgendaRow";
+import { AgendaSheetHost } from "../home/agenda/AgendaSheetHost";
 import { useAuth } from "../../hooks/useAuth";
 import { useAsync } from "../../hooks/useAsync";
-import {
-  getAgendas,
-  getSpeakers,
-  logger,
-  type AgendaItemDto,
-  type SpeakerDto,
-} from "../../services/api/";
+import { useAgendaSheet } from "../../hooks/useAgendaSheet";
+import { useSpeakerLookup } from "../../hooks/useSpeakerLookup";
+import { getAgendas } from "../../services/api/";
 import { EVENT_ID } from "../../config/config";
 import { ACCENT, BOLD, MEDIUM } from "../../constants/theme";
-
-/* ---------------------------------- helpers --------------------------------- */
-
+import { EASE_OUT } from "../../constants/motion";
+import { dayLabel, plural } from "../../utils/agendaFormat";
+import { buildSpeakerLookup } from "../../hooks/useSpeakerLookup";
 const ALL = "__all__";
 const COLLAPSED_COUNT = 5;
-const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
-const EASE_IN = Easing.bezier(0.4, 0, 1, 1);
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
-type IconName = React.ComponentProps<typeof Ionicons>["name"];
-type SpeakerLookup = Map<string, SpeakerDto>;
-
-const dayLabel = (date?: string) => {
-  const m = date?.match(/^\d{4}-(\d{2})-(\d{2})/);
-  return m ? `${MONTHS[Number(m[1]) - 1]} ${Number(m[2])}` : "";
-};
-const plural = (n: number) => `${n} session${n === 1 ? "" : "s"}`;
-const timeRange = (item: AgendaItemDto) =>
-  item.endLabel ? `${item.startLabel} - ${item.endLabel}` : item.startLabel;
-const nameKey = (name: string) =>
-  name.trim().replace(/\s+/g, " ").toLowerCase();
-
-function getInitials(name: string) {
-  const words = name
-    .trim()
-    .split(/[\s_-]+/)
-    .filter(Boolean);
-  return (
-    (words[0]?.[0] ?? "") + (words.length > 1 ? words[words.length - 1][0] : "")
-  ).toUpperCase();
-}
-
-function useSpeakerLookup(): SpeakerLookup {
-  const { user } = useAuth();
-  const { data, error } = useAsync(
-    () => getSpeakers(EVENT_ID, user?.token),
-    [user?.token],
-  );
-
-  useEffect(() => {
-    if (error) logger.warn("speaker lookup failed", error);
-  }, [error]);
-
-  return useMemo(
-    () => new Map((data ?? []).map((s) => [nameKey(s.name), s])),
-    [data],
-  );
-}
-/* ------------------------------ small building blocks ------------------------------ */
-
-function Pill({
-  label,
-  className = "",
-}: {
-  label: string;
-  className?: string;
-}) {
-  return (
-    <View className={`self-start rounded-full px-2.5 py-0.5 ${className}`}>
-      <Text style={MEDIUM} className="text-[10px] uppercase text-[#B974FF]">
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-function IconBadge({ icon, size = 32 }: { icon: IconName; size?: number }) {
-  return (
-    <View
-      style={{ width: size, height: size, borderRadius: size / 2 }}
-      className="items-center justify-center bg-[#3B1A6B]"
-    >
-      <Ionicons name={icon} size={size / 2} color={ACCENT} />
-    </View>
-  );
-}
-
-function Avatar({
-  name,
-  image,
-  size = 56,
-}: {
-  name: string;
-  image?: SpeakerDto["image"];
-  size?: number;
-}) {
-  return image ? (
-    <Image
-      source={image}
-      resizeMode="cover"
-      style={{ width: size, height: size, borderRadius: size / 2 }}
-    />
-  ) : (
-    <View
-      style={{ width: size, height: size, borderRadius: size / 2 }}
-      className="items-center justify-center bg-[#3B1A6B]"
-    >
-      <Text style={BOLD} className="text-lg text-[#B974FF]">
-        {getInitials(name)}
-      </Text>
-    </View>
-  );
-}
-
-function Meta({ icon, label }: { icon: IconName; label: string }) {
-  return (
-    <View className="mt-1.5 flex-row items-center">
-      <Ionicons name={icon} size={13} color={ACCENT} />
-      <Text
-        style={MEDIUM}
-        numberOfLines={1}
-        className="ml-2 flex-1 text-xs text-white/70"
-      >
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-function Section({
-  title,
-  action,
-  onAction,
-  children,
-}: {
-  title: string;
-  action?: string;
-  onAction?: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <View className="mt-6">
-      <View className="mb-2 flex-row items-center justify-between">
-        <Text style={BOLD} className="text-base text-white">
-          {title}
-        </Text>
-        {action ? (
-          <Pressable
-            onPress={onAction}
-            hitSlop={10}
-            className="flex-row items-center"
-          >
-            <Text style={MEDIUM} className="mr-1 text-sm text-[#B974FF]">
-              {action}
-            </Text>
-            <Ionicons name="chevron-forward" size={14} color={ACCENT} />
-          </Pressable>
-        ) : null}
-      </View>
-      {children}
-    </View>
-  );
-}
-
-function ToggleButton({
-  expanded,
-  hiddenCount,
-  onPress,
-}: {
-  expanded: boolean;
-  hiddenCount: number;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      className="mt-3 flex-row items-center self-center rounded-full border border-white/10 bg-[#1A1524] px-4 py-2 active:opacity-70"
-    >
-      <Text style={BOLD} className="mr-1 text-xs text-[#B974FF]">
-        {expanded ? "See less" : `See more (${hiddenCount})`}
-      </Text>
-      <Ionicons
-        name={expanded ? "chevron-up" : "chevron-down"}
-        size={14}
-        color={ACCENT}
-      />
-    </Pressable>
-  );
-}
-
-function RoundButton({
-  icon,
-  label,
-  onPress,
-}: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={8}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      className="h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-[#1A1524] active:opacity-70"
-    >
-      <Ionicons name={icon} size={22} color="#FFFFFF" />
-    </Pressable>
-  );
-}
-
-/* ---------------------------------- list ---------------------------------- */
 
 function DayTabs({
   days,
@@ -313,6 +80,7 @@ function Reveal({
       useNativeDriver: true,
     }).start();
   }, [value, delay]);
+
   return (
     <Animated.View
       style={{
@@ -332,454 +100,32 @@ function Reveal({
   );
 }
 
-type RowProps = {
-  item: AgendaItemDto;
-  last: boolean;
-  showVenue: boolean;
-  onPress: (id: string) => void;
-};
-
-const AgendaRow = memo(function AgendaRow({
-  item,
-  last,
-  showVenue,
-  onPress,
-}: RowProps) {
-  return (
-    <View className="flex-row px-4">
-      <View className="w-[68px] items-end pr-3 pt-3">
-        <Text style={BOLD} className="text-xs text-white">
-          {item.startLabel}
-        </Text>
-        {item.endLabel ? (
-          <Text style={MEDIUM} className="text-[11px] text-white/50">
-            {item.endLabel}
-          </Text>
-        ) : null}
-      </View>
-      <View className="items-center">
-        <View className="mt-4 h-3 w-3 rounded-full border-2 border-[#B974FF] bg-[#0D0A14]" />
-        {!last ? <View className="w-px flex-1 bg-white/15" /> : null}
-      </View>
-      <Pressable
-        onPress={() => onPress(item.id)}
-        accessibilityRole="button"
-        accessibilityLabel={`${item.title}, ${timeRange(item)}. Open details`}
-        className={`ml-3 flex-1 rounded-2xl border border-white/10 bg-[#1A1524] p-3 active:opacity-80 ${
-          last ? "" : "mb-3"
-        }`}
-      >
-        {item.type ? (
-          <Pill label={item.type} className="mb-1.5 bg-[#3B1A6B]" />
-        ) : null}
-        <Text style={BOLD} className="text-sm leading-5 text-white">
-          {item.title}
-        </Text>
-        {showVenue && item.location ? (
-          <Meta icon="location-outline" label={item.location} />
-        ) : null}
-        {item.speakers.length ? (
-          <Meta icon="mic-outline" label={item.speakers.join(", ")} />
-        ) : null}
-        <View className="mt-2 flex-row items-center self-end">
-          <Text style={MEDIUM} className="mr-1 text-[11px] text-[#B974FF]">
-            Details
-          </Text>
-          <Ionicons name="chevron-forward" size={12} color={ACCENT} />
-        </View>
-      </Pressable>
-    </View>
-  );
-});
-
-/* --------------------------------- details --------------------------------- */
-
-function InfoTile({
-  icon,
-  label,
-  value,
-}: {
-  icon: IconName;
-  label: string;
-  value: string;
-}) {
-  return (
-    <View className="flex-1 rounded-2xl border border-white/10 bg-[#1A1524] p-3">
-      <IconBadge icon={icon} />
-      <Text style={MEDIUM} className="mt-2 text-[11px] text-white/50">
-        {label}
-      </Text>
-      <Text
-        style={BOLD}
-        numberOfLines={2}
-        className="text-xs leading-4 text-white"
-      >
-        {value}
-      </Text>
-    </View>
-  );
-}
-
-function SpeakerCard({
-  name,
-  speaker,
-}: {
-  name: string;
-  speaker?: SpeakerDto;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const bio = speaker?.bio;
-  return (
-    <View className="rounded-2xl border border-white/10 bg-[#1A1524] p-3">
-      <View className="flex-row items-center">
-        <Avatar name={name} image={speaker?.image} />
-        <View className="ml-3 flex-1">
-          <Text style={BOLD} numberOfLines={1} className="text-base text-white">
-            {name}
-          </Text>
-          <Text
-            style={MEDIUM}
-            numberOfLines={2}
-            className="text-xs text-[#B974FF]"
-          >
-            {speaker?.title ?? "Speaker"}
-          </Text>
-        </View>
-      </View>
-      {bio ? (
-        <View className="mt-3 border-t border-white/10 pt-3">
-          <Text
-            style={MEDIUM}
-            numberOfLines={expanded ? undefined : 3}
-            className="text-xs leading-5 text-white/70"
-          >
-            {bio}
-          </Text>
-          {bio.length > 130 ? (
-            <Pressable
-              onPress={() => setExpanded((v) => !v)}
-              hitSlop={8}
-              className="self-start"
-            >
-              <Text
-                style={MEDIUM}
-                className="mt-1 text-xs text-white underline"
-              >
-                {expanded ? "Show less" : "Read more"}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-function TopicCard({
-  item,
+function ToggleButton({
+  expanded,
+  hiddenCount,
   onPress,
 }: {
-  item: AgendaItemDto;
+  expanded: boolean;
+  hiddenCount: number;
   onPress: () => void;
 }) {
-  const { width } = useWindowDimensions();
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={item.title}
-      style={{ width: Math.min(width * 0.68, 300) }}
-      className="rounded-3xl border border-white/10 bg-[#1A1524] p-2 active:opacity-80"
+      className="mt-3 flex-row items-center self-center rounded-full border border-white/10 bg-[#1A1524] px-4 py-2 active:opacity-70"
     >
-      <LinearGradient
-        colors={["#4C1D95", "#1A1524"]}
-        style={{ height: 110, borderRadius: 16, padding: 12 }}
-      >
-        {item.type ? <Pill label={item.type} className="bg-white/15" /> : null}
-        <View className="absolute bottom-3 right-3 opacity-30">
-          <Ionicons name="calendar-outline" size={44} color={ACCENT} />
-        </View>
-      </LinearGradient>
-      <View className="flex-row items-center px-2 pb-1 pt-3">
-        <View className="mr-2 flex-1">
-          <Text
-            style={BOLD}
-            numberOfLines={2}
-            className="text-sm leading-5 text-white"
-          >
-            {item.title}
-          </Text>
-          <Meta icon="time-outline" label={timeRange(item)} />
-          {item.location ? (
-            <Meta icon="location-outline" label={item.location} />
-          ) : null}
-        </View>
-        <View className="h-10 w-10 items-center justify-center rounded-full bg-[#B974FF]">
-          <Ionicons name="arrow-forward" size={18} color="#1A0B2E" />
-        </View>
-      </View>
+      <Text style={BOLD} className="mr-1 text-xs text-[#B974FF]">
+        {expanded ? "See less" : `See more (${hiddenCount})`}
+      </Text>
+      <Ionicons
+        name={expanded ? "chevron-up" : "chevron-down"}
+        size={14}
+        color={ACCENT}
+      />
     </Pressable>
   );
 }
-
-type DetailProps = {
-  item: AgendaItemDto;
-  speakers: SpeakerLookup;
-  others: AgendaItemDto[];
-  onSelect: (id: string) => void;
-  onSeeAll: () => void;
-  onClose: () => void;
-};
-
-function AgendaDetail({
-  item,
-  speakers,
-  others,
-  onSelect,
-  onSeeAll,
-  onClose,
-}: DetailProps) {
-  const insets = useSafeAreaInsets();
-  const overview = item.description?.trim();
-  const hasSpeakers = item.speakers.length > 0;
-
-  const enter = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    enter.setValue(0);
-    Animated.timing(enter, {
-      toValue: 1,
-      duration: 280,
-      easing: EASE_OUT,
-      useNativeDriver: true,
-    }).start();
-  }, [item.id, enter]);
-
-  return (
-    <View className="flex-1 bg-[#0D0A14]">
-      <Animated.View
-        style={{
-          flex: 1,
-          opacity: enter,
-          transform: [
-            {
-              translateY: enter.interpolate({
-                inputRange: [0, 1],
-                outputRange: [12, 0],
-              }),
-            },
-          ],
-        }}
-      >
-        <ScrollView
-          key={item.id}
-          showsVerticalScrollIndicator={false}
-          bounces={false}
-          contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}
-        >
-          <LinearGradient
-            colors={["#4C1D95", "#2A0F55", "#0D0A14"]}
-            style={{
-              paddingTop: insets.top + 64,
-              paddingBottom: 48,
-              paddingHorizontal: 20,
-            }}
-          >
-            <View className="absolute -right-8 top-16 opacity-10">
-              <Ionicons name="calendar" size={200} color="#FFFFFF" />
-            </View>
-            {item.type ? (
-              <Pill label={item.type} className="mb-3 bg-white/15" />
-            ) : null}
-            <Text
-              accessibilityRole="header"
-              style={BOLD}
-              className="text-2xl leading-8 text-white"
-            >
-              {item.title}
-            </Text>
-          </LinearGradient>
-
-          <View className="-mt-6 rounded-t-[32px] bg-[#0D0A14] px-5 pt-3">
-            <View className="h-1 w-12 self-center rounded-full bg-white/25" />
-
-            <View className="mt-5 flex-row gap-3">
-              <InfoTile
-                icon="time-outline"
-                label="Time"
-                value={timeRange(item)}
-              />
-              <InfoTile
-                icon="calendar-outline"
-                label="Date"
-                value={dayLabel(item.date) || `Day ${item.day}`}
-              />
-              {item.location ? (
-                <InfoTile
-                  icon="location-outline"
-                  label="Venue"
-                  value={item.location}
-                />
-              ) : null}
-            </View>
-
-            {overview ? (
-              <Section title="Topic Overview">
-                <Text
-                  style={MEDIUM}
-                  className="text-sm leading-6 text-white/70"
-                >
-                  {overview}
-                </Text>
-              </Section>
-            ) : null}
-
-            {hasSpeakers ? (
-              <Section
-                title={item.speakers.length > 1 ? "Speakers" : "Speaker"}
-              >
-                <View className="gap-3">
-                  {item.speakers.map((name) => (
-                    <SpeakerCard
-                      key={name}
-                      name={name}
-                      speaker={speakers.get(nameKey(name))}
-                    />
-                  ))}
-                </View>
-              </Section>
-            ) : null}
-
-            {!overview && !hasSpeakers ? (
-              <View className="mt-6 flex-row items-center rounded-2xl border border-white/10 bg-[#1A1524] p-4">
-                <IconBadge icon="information-circle-outline" />
-                <Text
-                  style={MEDIUM}
-                  className="ml-3 flex-1 text-sm text-white/70"
-                >
-                  Speakers and the topic overview will be announced soon.
-                </Text>
-              </View>
-            ) : null}
-
-            {others.length > 0 ? (
-              <Section
-                title="Other Topics"
-                action="See All"
-                onAction={onSeeAll}
-              >
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={{ marginHorizontal: -20 }}
-                  contentContainerStyle={{ paddingHorizontal: 20, gap: 12 }}
-                >
-                  {others.map((other) => (
-                    <TopicCard
-                      key={other.id}
-                      item={other}
-                      onPress={() => onSelect(other.id)}
-                    />
-                  ))}
-                </ScrollView>
-              </Section>
-            ) : null}
-          </View>
-        </ScrollView>
-      </Animated.View>
-
-      <View style={{ position: "absolute", top: insets.top + 8, left: 16 }}>
-        <RoundButton icon="chevron-down" label="Close" onPress={onClose} />
-      </View>
-    </View>
-  );
-}
-
-function AgendaSheet({
-  item,
-  ...detail
-}: { item: AgendaItemDto | null } & Omit<DetailProps, "item">) {
-  const { height } = useWindowDimensions();
-  const progress = useRef(new Animated.Value(0)).current;
-  const [shown, setShown] = useState<AgendaItemDto | null>(null);
-
-  // latest onClose in a ref so the close animation always calls the current one
-  const onCloseRef = useRef(detail.onClose);
-  useEffect(() => {
-    onCloseRef.current = detail.onClose;
-  }, [detail.onClose]);
-
-  // Key on item.id so re-opening the same item replays the animation
-  useEffect(() => {
-    if (!item) return;
-    setShown(item);
-    progress.setValue(0);
-    Animated.timing(progress, {
-      toValue: 1,
-      duration: 360,
-      easing: EASE_OUT,
-      useNativeDriver: true,
-    }).start();
-  }, [item?.id, progress, item]);
-
-  const close = useCallback(() => {
-    Animated.timing(progress, {
-      toValue: 0,
-      duration: 260,
-      easing: EASE_IN,
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (finished) {
-        setShown(null);
-        onCloseRef.current();
-      }
-    });
-  }, [progress]);
-
-  if (!shown) return null;
-
-  return (
-    <Modal
-      transparent
-      visible
-      statusBarTranslucent
-      animationType="none"
-      onRequestClose={close}
-    >
-      <Animated.View
-        pointerEvents="none"
-        style={{
-          position: "absolute",
-          top: 0,
-          right: 0,
-          bottom: 0,
-          left: 0,
-          backgroundColor: "#000",
-          opacity: progress.interpolate({
-            inputRange: [0, 1],
-            outputRange: [0, 0.6],
-          }),
-        }}
-      />
-      <Animated.View
-        style={{
-          flex: 1,
-          transform: [
-            {
-              translateY: progress.interpolate({
-                inputRange: [0, 1],
-                outputRange: [height, 0],
-              }),
-            },
-          ],
-        }}
-      >
-        <AgendaDetail {...detail} item={shown} onClose={close} />
-      </Animated.View>
-    </Modal>
-  );
-}
-
-/* ---------------------------------- screen ---------------------------------- */
 
 export default function Agenda() {
   const { user } = useAuth();
@@ -789,12 +135,13 @@ export default function Agenda() {
   );
 
   const speakers = useSpeakerLookup();
+  const sheet = useAgendaSheet();
+
   const [pickedDay, setPickedDay] = useState<number | null>(null);
   const [pickedVenue, setPickedVenue] = useState<string>(ALL);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
 
-  const items = data ?? [];
+  const items = useMemo(() => data ?? [], [data]);
 
   const days = useMemo(() => {
     const seen = new Map<number, string>();
@@ -831,16 +178,9 @@ export default function Agenda() {
     venue === ALL
       ? dayItems
       : dayItems.filter((i) => i.location?.trim() === venue);
-
-  // Derive the sheet item from the full list — survives filter changes
-  const selectedItem = selectedId
-    ? (items.find((i) => i.id === selectedId) ?? null)
-    : null;
-
   const visible = showAll ? filtered : filtered.slice(0, COLLAPSED_COUNT);
   const hiddenCount = Math.max(0, filtered.length - COLLAPSED_COUNT);
 
-  // Collapse again if the list shrinks (e.g. filter change or refetch)
   useEffect(() => {
     if (filtered.length <= COLLAPSED_COUNT) setShowAll(false);
   }, [filtered.length]);
@@ -890,7 +230,6 @@ export default function Agenda() {
             {venue !== ALL ? ` · ${venue}` : ""}
           </Text>
 
-          {/* key includes items.length so a successful refetch re-runs the fade */}
           <FadeInView key={`${day}-${venue}-${items.length}`}>
             {visible.map((item, index) => {
               const row = (
@@ -899,7 +238,7 @@ export default function Agenda() {
                   item={item}
                   last={index === visible.length - 1}
                   showVenue={venue === ALL}
-                  onPress={setSelectedId}
+                  onPress={sheet.openAgenda}
                 />
               );
               return index < COLLAPSED_COUNT ? (
@@ -924,15 +263,7 @@ export default function Agenda() {
           ) : null}
         </AsyncBoundary>
       )}
-
-      <AgendaSheet
-        item={selectedItem}
-        speakers={speakers}
-        others={items.filter((i) => i.id !== selectedId)}
-        onSelect={setSelectedId}
-        onSeeAll={() => setSelectedId(null)}
-        onClose={() => setSelectedId(null)}
-      />
+      <AgendaSheetHost controller={sheet} items={items} speakers={speakers} />
     </View>
   );
 }
