@@ -1,29 +1,54 @@
+// hooks/useAsync.ts
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export function useAsync<T>(task: () => Promise<T>, deps: unknown[]) {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const latest = useRef(0); // ignore results from outdated calls
+type State<T> = {
+  data: T | undefined;
+  loading: boolean;
+  error: string | null; // ← string | null, not unknown
+};
+
+export function useAsync<T>(
+  fn: () => Promise<T>,
+  deps: React.DependencyList = [],
+): State<T> & { reload: () => void } {
+  const [state, setState] = useState<State<T>>({
+    data: undefined,
+    loading: true,
+    error: null,
+  });
+
+  const requestId = useRef(0);
+  const mounted = useRef(true);
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
 
   const run = useCallback(async () => {
-    const id = ++latest.current;
-    setLoading(true);
-    setError(null);
+    const id = ++requestId.current;
+    setState((prev) => ({
+      ...prev,
+      loading: prev.data === undefined,
+      error: null,
+    }));
+
     try {
-      const result = await task();
-      if (id === latest.current) setData(result);
-    } catch (e) {
-      if (id === latest.current) setError((e as Error).message);
-    } finally {
-      if (id === latest.current) setLoading(false);
+      const result = await fnRef.current();
+      if (!mounted.current || id !== requestId.current) return;
+      setState({ data: result, loading: false, error: null });
+    } catch (err) {
+      if (!mounted.current || id !== requestId.current) return;
+      const message = err instanceof Error ? err.message : String(err);
+      setState((prev) => ({ ...prev, loading: false, error: message }));
     }
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    run();
+    return () => {
+      mounted.current = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 
-  useEffect(() => {
-    run();
-  }, [run]);
-
-  return { data, loading, error, reload: run };
+  return { ...state, reload: run };
 }
