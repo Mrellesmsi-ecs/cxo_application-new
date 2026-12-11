@@ -77,6 +77,8 @@ export function PageContent({
   page: Exclude<PageName, "Notifications">;
 }) {
   switch (page) {
+    // AGENDA: one card per session from the SESSIONS list in storage.
+    // The meta line combines the formatted start time and the room/place.
     case "Agenda":
       return (
         <>
@@ -91,6 +93,10 @@ export function PageContent({
           ))}
         </>
       );
+
+    // SPEAKERS: one card per entry in the Images map, where the key is the
+    // speaker's name and the value is their photo. The subtitle is a static
+    // "Speaker" label until real speaker data (role, company) is available.
     case "Speakers":
       return (
         <>
@@ -99,6 +105,10 @@ export function PageContent({
           ))}
         </>
       );
+
+    // SPONSORS: one card per sponsor from the SPONSORS placeholder list,
+    // with a ribbon icon and the sponsor's tier in the subtitle
+    // (e.g. "Platinum sponsor"). Replace the sample data with real sponsors.
     case "Sponsors":
       return (
         <>
@@ -112,6 +122,11 @@ export function PageContent({
           ))}
         </>
       );
+
+    // VENUE: a single tappable card showing the venue name and event dates.
+    // Tapping opens Google Maps with a search for the venue name;
+    // encodeURIComponent keeps spaces and special characters URL-safe, and
+    // .catch logs a warning if the device can't open the link.
     case "Venue":
       return (
         <Card
@@ -126,6 +141,7 @@ export function PageContent({
           }
         />
       );
+
     case "Attendance":
       return (
         <Card

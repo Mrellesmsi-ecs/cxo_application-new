@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,7 +7,56 @@ import { ACCENT, BOLD, MEDIUM } from "../../constants/theme";
 import { getInitials } from "../../utils/agendaFormat";
 
 export type IconName = React.ComponentProps<typeof Ionicons>["name"];
+const collapse = (value: string, limit: number) => {
+  const flat = value.replace(/\s+/g, " ").trim();
+  if (flat.length <= limit) return flat;
+  const cut = flat.slice(0, limit);
+  const lastSpace = cut.lastIndexOf(" ");
+  // Cut at a word boundary unless that would throw away too much text
+  const safe = lastSpace > limit * 0.6 ? cut.slice(0, lastSpace) : cut;
+  return `${safe.trimEnd()}…`;
+};
 
+type ExpandableTextProps = {
+  text: string;
+  limit?: number;
+  className?: string;
+  moreLabel?: string;
+  lessLabel?: string;
+};
+/** Shows the first `limit` characters with a toggle to reveal the rest. */
+
+export function ExpandableText({
+  text,
+  limit = 130,
+  className = "text-sm leading-6 text-white/70",
+  moreLabel = "See all",
+  lessLabel = "See less",
+}: ExpandableTextProps) {
+  const [expanded, setExpanded] = useState(false);
+  const needsToggle = text.replace(/\s+/g, " ").trim().length > limit;
+
+  return (
+    <View>
+      <Text style={MEDIUM} className={className}>
+        {expanded || !needsToggle ? text : collapse(text, limit)}
+      </Text>
+      {needsToggle ? (
+        <Pressable
+          onPress={() => setExpanded((v) => !v)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          className="mt-2 self-start"
+        >
+          <Text style={BOLD} className="text-sm text-[#B974FF]">
+            {expanded ? lessLabel : moreLabel}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
 export function Pill({
   label,
   className = "",

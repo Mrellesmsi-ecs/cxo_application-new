@@ -289,6 +289,8 @@ export default function SearchScreen({ token }: Props) {
           data={entries[listKey]}
           keyExtractor={(e) => e.id}
           onClose={() => setListKey(null)}
+          getSearchText={(e) => `${e.title} ${e.subtitle ?? ""}`}
+          searchPlaceholder={`Search ${SECTIONS[listKey].title.toLowerCase()}`}
           renderItem={(entry, { close }) => (
             <ListRow
               title={entry.title}
