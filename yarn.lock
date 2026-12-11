@@ -3630,6 +3630,11 @@ expo-modules-macros@0.33.0:
     "@expo/modules-macros-win32-arm64" "0.33.0"
     "@expo/modules-macros-win32-x64" "0.33.0"
 
+expo-secure-store@~58.0.4:
+  version "58.0.4"
+  resolved "https://registry.yarnpkg.com/expo-secure-store/-/expo-secure-store-58.0.4.tgz#40fcdffd46af2b6a701dbe6554c952750f953311"
+  integrity sha512-NOsccElIP6A/uVli0qLKgM4LJfvJgrz7fFgV72F1dAPgKnYDpiG5ppNK88k1MZxwb1DCDSKYKA+qMI4kxPPzMg==
+
 expo-server@^58.1.1:
   version "58.1.1"
   resolved "https://registry.yarnpkg.com/expo-server/-/expo-server-58.1.1.tgz#3a61352d254ebb5b01d40f1adbce025cc75b24b4"

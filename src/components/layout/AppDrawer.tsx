@@ -28,11 +28,14 @@ import { AttendanceScreen } from "../../screens/attendance/AttendanceScreen";
 import { BoothScreen } from "../../screens/attendance/BoothScreen"; // ← NEW
 import { PageContent } from "../../screens/conference/conferencePages";
 
+// Shared theme colors and fonts
 const ACCENT = "#B974FF";
 const DANGER = "#F87171";
 const MEDIUM = { fontFamily: "Poppins_500Medium" };
 const BOLD = { fontFamily: "Poppins_700Bold" };
 
+// Builds avatar initials: first letter of the first and last word of the name
+// (e.g. "Juan dela Cruz" -> "JC"). Falls back to "?" if the name is empty.
 function getInitials(name?: string) {
   const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
   return (
@@ -43,6 +46,9 @@ function getInitials(name?: string) {
   );
 }
 
+// Slide-in side drawer. It can open on the menu (initialPage = null) or jump
+// straight into a sub-page (initialPage = "Attendance", etc.), in which case
+// closing that page also closes the drawer.
 export function AppDrawer({
   visible,
   onClose,
@@ -52,25 +58,34 @@ export function AppDrawer({
   onClose: () => void;
   initialPage?: PageName | null;
 }) {
-  const { unread } = useNotifications();
-  const [page, setPage] = useState<PageName | null>(null);
+  const { unread } = useNotifications(); // unread count for the Notifications badge
+  const [page, setPage] = useState<PageName | null>(null); // active full-screen sub-page, null = menu
   const { user, signOut } = useAuth();
+  // Root navigation ref, used to navigate and to know which route is active
   const rootNavigation = useContext(NavigationContainerRefContext);
   const currentRoute = rootNavigation?.getCurrentRoute()?.name;
 
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  // Drawer is 82% of the screen width, capped at 320px
   const panelWidth = Math.min(width * 0.82, 320);
 
+  // Attendance accordion: open state, height animation (JS driver, since height
+  // can't use the native driver) and chevron rotation animation
   const [isAttendanceOpen, setIsAttendanceOpen] = useState(false);
   const attendanceHeight = useRef(new Animated.Value(0)).current;
   const attendanceChevron = useRef(new Animated.Value(0)).current;
+  // Main open/close progress of the drawer: 0 = closed, 1 = fully open
   const progress = useRef(new Animated.Value(0)).current;
 
+  // Logout confirmation dialog state
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  // Animates the drawer to the given progress value (1 = open, 0 = closed).
+  // Opening is slightly slower than closing. onEnd only fires if the
+  // animation completed (not if it was interrupted).
   const animate = (toValue: number, onEnd?: () => void) =>
     Animated.timing(progress, {
       toValue,
@@ -81,6 +96,9 @@ export function AppDrawer({
       if (finished) onEnd?.();
     });
 
+  // Each time the drawer opens: reset dialog state, show the requested page,
+  // expand the Attendance section if we're on an attendance-related page,
+  // and play the slide-in animation (skipped when opening directly to a page).
   useEffect(() => {
     if (!visible) return;
     setConfirming(false);
@@ -100,6 +118,7 @@ export function AppDrawer({
     if (!initialPage) animate(1);
   }, [visible, initialPage]);
 
+  // Expands/collapses the Attendance accordion, animating height and chevron together
   const toggleAttendance = () => {
     const toValue = isAttendanceOpen ? 0 : 1;
     setIsAttendanceOpen(!isAttendanceOpen);
@@ -119,16 +138,23 @@ export function AppDrawer({
     ]).start();
   };
 
+  // Slides the drawer out, then notifies the parent and runs an optional callback
+  // (used to navigate only after the drawer has finished closing)
   const close = (after?: () => void) =>
     animate(0, () => {
       onClose();
       after?.();
     });
+
+  // Leaves a sub-page. If the drawer was opened directly onto that page,
+  // there's no menu to go back to, so close the whole drawer.
   const leavePage = () => {
     setPage(null);
     if (initialPage) onClose();
   };
 
+  // Closes the drawer, then navigates. AgendaBuilder is a root-level screen;
+  // everything else lives inside the "MainTabs" navigator.
   const goTo = (route: string) => {
     close(() => {
       if (!rootNavigation) return;
@@ -139,6 +165,10 @@ export function AppDrawer({
       }
     });
   };
+
+  // Swipe-left-to-close gesture. Only claims horizontal leftward drags,
+  // follows the finger while dragging, then closes if the drag passed 35% of
+  // the panel width or was fast enough; otherwise springs back open.
   const responder = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, { dx, dy }) =>
@@ -153,14 +183,16 @@ export function AppDrawer({
     }),
   ).current;
 
+  // Derived animation values
   const translateX = progress.interpolate({
     inputRange: [0, 1],
-    outputRange: [-panelWidth, 0],
+    outputRange: [-panelWidth, 0], // drawer slides in from the left edge
   });
   const rotateChevron = attendanceChevron.interpolate({
     inputRange: [0, 1],
-    outputRange: ["0deg", "90deg"],
+    outputRange: ["0deg", "90deg"], // chevron points down when expanded
   });
+  // Style that stretches an absolutely positioned view over the whole screen
   const fill = {
     position: "absolute",
     top: 0,
@@ -175,12 +207,15 @@ export function AppDrawer({
       statusBarTranslucent
       visible={visible}
       animationType="none"
+      // Android back button: close the topmost layer first
+      // (confirm dialog -> sub-page -> drawer)
       onRequestClose={() => {
         if (confirming) setConfirming(false);
         else if (page) leavePage();
         else close();
       }}
     >
+      {/* Dimmed backdrop that fades in with the drawer; tapping it closes the drawer */}
       <Animated.View style={[fill, { opacity: progress }]}>
         <Pressable
           style={[fill, { backgroundColor: "rgba(0,0,0,0.65)" }]}
@@ -188,6 +223,7 @@ export function AppDrawer({
         />
       </Animated.View>
 
+      {/* The drawer panel itself, with the swipe-to-close handlers attached */}
       <Animated.View
         {...responder.panHandlers}
         style={{
@@ -202,6 +238,7 @@ export function AppDrawer({
           transform: [{ translateX }],
         }}
       >
+        {/* Header: gradient background with avatar initials, close button, name and email */}
         <LinearGradient
           colors={["#3B1A6B", "#0D0A14"]}
           style={{ paddingTop: insets.top + 16 }}
@@ -244,13 +281,17 @@ export function AppDrawer({
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 24 }}
         >
+          {/* Menu groups from MENU_GROUPS; each item either opens an in-drawer
+              page (item.page) or navigates to a route (item.route) */}
           {MENU_GROUPS.map((group, groupIndex) => (
             <View key={group.title} className="mt-3">
               <Text style={MEDIUM} className="mb-1 px-3 text-xs text-white/40">
                 {group.title}
               </Text>
               {group.items.map((item, itemIndex) => {
+                // Highlight the item matching the current route
                 const active = item.route === currentRoute;
+                // Stagger: each item starts fading in slightly after the previous one
                 const start =
                   0.2 +
                   (groupIndex * MENU_GROUPS[0].items.length + itemIndex) * 0.05;
@@ -299,6 +340,8 @@ export function AppDrawer({
                       >
                         {item.label}
                       </Text>
+                      {/* Right side: unread badge for Notifications,
+                          otherwise a chevron for items that open a page */}
                       {item.page === "Notifications" && unread > 0 ? (
                         <View className="min-w-[22px] items-center rounded-full bg-[#B974FF] px-1.5">
                           <Text style={BOLD} className="text-xs text-[#1A0B2E]">
@@ -319,6 +362,7 @@ export function AppDrawer({
             </View>
           ))}
 
+          {/* Collapsible "Attendances" section with animated height and chevron */}
           <View className="mt-3">
             <Pressable
               onPress={toggleAttendance}
@@ -334,6 +378,7 @@ export function AppDrawer({
                 <Ionicons name="chevron-forward" size={16} color="#6B7280" />
               </Animated.View>
             </Pressable>
+            {/* Expanding container; height is animated between 0 and 156 */}
             <Animated.View
               style={{ height: attendanceHeight, overflow: "hidden" }}
             >
@@ -343,6 +388,7 @@ export function AppDrawer({
                   return (
                     <Pressable
                       key={item.label}
+                      // Items with a screen navigate; items with a page open in the drawer
                       onPress={() => {
                         if (item.screen) goTo(item.screen);
                         else if (item.page) setPage(item.page);
@@ -377,6 +423,7 @@ export function AppDrawer({
           </View>
         </ScrollView>
 
+        {/* Footer: Log Out button, padded for the bottom safe area; opens the confirm dialog */}
         <View
           style={{ paddingBottom: Math.max(insets.bottom, 16) }}
           className="border-t border-white/10 px-4 pt-3"
@@ -393,6 +440,9 @@ export function AppDrawer({
         </View>
       </Animated.View>
 
+      {/* Full-screen sub-page layered over the drawer (zIndex 50).
+          Notifications, Attendance and Exhibit Booth have their own screens;
+          every other page uses a shared header + PageContent. */}
       {page && (
         <Animated.View
           style={[
@@ -408,6 +458,7 @@ export function AppDrawer({
             <BoothScreen onBack={leavePage} /> // ← NEW
           ) : (
             <>
+              {/* Generic page header with back button and page title */}
               <View className="h-14 flex-row items-center px-4">
                 <Pressable
                   onPress={leavePage}
@@ -419,6 +470,7 @@ export function AppDrawer({
                   {page}
                 </Text>
               </View>
+              {/* Agenda, Speakers, Sponsors, Venue, etc. render here */}
               <ScrollView
                 contentContainerStyle={{
                   padding: 16,
@@ -433,11 +485,13 @@ export function AppDrawer({
         </Animated.View>
       )}
 
+      {/* Logout confirmation dialog (zIndex 60, above everything else) */}
       {confirming && (
         <View
           style={[fill, { zIndex: 60 }]}
           className="items-center justify-center px-8"
         >
+          {/* Tapping the dark backdrop dismisses the dialog */}
           <Pressable
             style={fill}
             className="bg-black/70"
@@ -453,6 +507,7 @@ export function AppDrawer({
             >
               You'll need to sign in again to continue.
             </Text>
+            {/* Shown only if signOut() failed */}
             {error && (
               <Text style={MEDIUM} className="mt-2 text-sm text-[#F87171]">
                 {error}
@@ -468,6 +523,8 @@ export function AppDrawer({
                   Cancel
                 </Text>
               </Pressable>
+              {/* Confirm: shows a spinner while signing out; on failure,
+                  shows an error and re-enables the buttons */}
               <Pressable
                 onPress={async () => {
                   setBusy(true);

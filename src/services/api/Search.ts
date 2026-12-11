@@ -33,10 +33,11 @@ export type SearchResults = {
 };
 
 function toAgendaItem(item: AgendaItemDto | AgendaBuilderItem): AgendaItemDto {
+  const full = item as Partial<AgendaItemDto>;
   return {
     ...item,
-    speakers:
-      "speakers" in item && Array.isArray(item.speakers) ? item.speakers : [],
+    speakers: Array.isArray(full.speakers) ? full.speakers : [],
+    speakerProfiles: full.speakerProfiles,
   };
 }
 // --- Error helpers ---------------------------------------------------------
@@ -136,21 +137,22 @@ function deriveTopics(agendas: SearchAgenda[]): SearchTopic[] {
   }
 } */
 async function loadAgendas(token?: string): Promise<SearchAgenda[]> {
+  // Same endpoint as the Agenda tab, so the detail sheet has the overview,
+  // speakers, designation, company and photo.
   try {
-    const builderItems = asArray<AgendaBuilderItem>(
-      await getAgendaBuilderItems(EVENT_ID, token),
-    );
-    if (builderItems.length > 0) return builderItems.map(toAgendaItem);
+    const items = asArray<AgendaItemDto>(await getAgendas(EVENT_ID, token));
+    if (items.length > 0) return items;
   } catch (e) {
-    logError("agenda builder failed, falling back to agendas", e);
+    logError("agendas failed, falling back to agenda builder", e);
   }
 
+  // Fallback only: builder items carry no overview or speakers.
   try {
-    return asArray<AgendaItemDto>(await getAgendas(EVENT_ID, token)).map(
-      toAgendaItem,
-    );
+    return asArray<AgendaBuilderItem>(
+      await getAgendaBuilderItems(EVENT_ID, token),
+    ).map(toAgendaItem);
   } catch (e) {
-    logError("agendas failed", e);
+    logError("agenda builder failed", e);
     throw new Error(toMessage(e, "Couldn't load agendas."));
   }
 }

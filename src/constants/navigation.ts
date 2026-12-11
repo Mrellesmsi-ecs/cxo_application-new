@@ -39,10 +39,10 @@ export const MENU_GROUPS: { title: string; items: MenuItem[] }[] = [
   {
     title: "Conference",
     items: [
-      { label: "Agenda", icon: "calendar-outline", page: "Agenda" },
+      //{ label: "Agenda", icon: "calendar-outline", page: "Agenda" },
       { label: "Speakers", icon: "mic-outline", page: "Speakers" },
       { label: "Sponsors", icon: "ribbon-outline", page: "Sponsors" },
-      { label: "Venue", icon: "location-outline", page: "Venue" },
+      //{ label: "Venue", icon: "location-outline", page: "Venue" },
     ],
   },
 ];

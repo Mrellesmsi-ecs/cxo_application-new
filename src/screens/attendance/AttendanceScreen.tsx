@@ -8,6 +8,9 @@ import {
   Text,
   View,
 } from "react-native";
+
+import { useEffect } from "react";
+import { syncAttendanceNotifications } from "../../features/notifications/useNotifications";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -76,7 +79,7 @@ const StatusBadge = memo(function StatusBadge({
   const s = STATUS_STYLE[status] || STATUS_STYLE.missed;
   return (
     <View className={`rounded-full border px-2.5 py-0.5 ${s.chip}`}>
-      <Text style={BOLD} className="text-[10px] uppercase" color={s.text}>
+      <Text style={[BOLD, { color: s.text }]} className="text-[10px] uppercase">
         {s.label}
       </Text>
     </View>
@@ -179,6 +182,10 @@ export function AttendanceScreen({ onBack }: { onBack: () => void }) {
     error: errorSessions,
     reload: reloadSessions,
   } = useAttendance();
+
+  useEffect(() => {
+    if (summary) syncAttendanceNotifications(summary.records);
+  }, [summary]);
 
   // DEBUG — remove once the empty-list cause is found
   console.log("ATTENDANCE summary:", summary);

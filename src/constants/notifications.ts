@@ -1,4 +1,4 @@
-// Shared by every header, so the badge stays in sync across tabs
+/* // Shared by every header, so the badge stays in sync across tabs
 import { useSyncExternalStore } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -44,3 +44,13 @@ export function useNotifications() {
   const unread = NOTIFICATIONS.filter((n) => !read.includes(n.id)).length;
   return { read, unread };
 }
+ */
+
+export const SEMI = { fontFamily: "Poppins_600SemiBold" };
+
+export const SUCCESS_SOUND = {
+  uri: "https://actions.google.com/sounds/v1/cartoon/pop.ogg",
+};
+
+export const SKELETON_COUNT = 4;
+export const NOTIFICATION_DELAY_MS = 900; // lets the "Saved" animation play first
