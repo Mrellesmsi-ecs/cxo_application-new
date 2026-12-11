@@ -60,6 +60,7 @@ const flattenSessions = (node: RawRecord): unknown[] =>
   });
 
 /** GET /api/agenda-builder/{eventId} */
+
 export const getAgendaBuilderItems = (
   eventId = EVENT_ID,
   token?: string,
@@ -75,6 +76,7 @@ export const getAgendaBuilderItems = (
 
       // 2. Safely parse it
       const rootData = asRecord(data);
+
       const sessions = flattenSessions(
         rootData.agendas ? asRecord(rootData.agendas) : rootData,
       );

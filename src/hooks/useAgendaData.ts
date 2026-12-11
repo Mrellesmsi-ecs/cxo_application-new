@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AgendaBuilderItem,
   getAgendaBuilderItems,
@@ -9,7 +9,7 @@ import { EVENT_ID } from "@/constants/theme";
 
 type Snapshot = { items: AgendaBuilderItem[]; saved: string[] };
 
-// Last result per user: reopening the screen is instant, then refreshes quietly
+// Last good result per user: reopening the screen is instant, then refreshes quietly
 const cache = new Map<string, Snapshot>();
 
 export function useAgendaData() {
@@ -22,8 +22,12 @@ export function useAgendaData() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Ignore responses from older requests (e.g. token changed mid-flight)
+  const requestId = useRef(0);
+
   const load = useCallback(async () => {
     if (authLoading) return;
+    const id = ++requestId.current;
 
     const cached = cache.get(cacheKey);
     if (cached) {
@@ -36,22 +40,40 @@ export function useAgendaData() {
     setError(null);
 
     try {
-      // Both requests run in parallel
       const [list, savedIds] = await Promise.all([
         getAgendaBuilderItems(EVENT_ID, token),
         token
           ? getSelectedAgendas(EVENT_ID, token).catch(() => [] as string[])
           : Promise.resolve([] as string[]),
       ]);
-      cache.set(cacheKey, { items: list, saved: list.length ? savedIds : [] });
+      if (id !== requestId.current) return;
+
+      // TEMPORARY: remove once the empty list is explained
+      console.log(
+        "AGENDA items:",
+        list.length,
+        "saved:",
+        savedIds.length,
+        list[0],
+      );
+
+      // Saved picks but no sessions means a bad response, not an empty event
+      if (list.length === 0 && savedIds.length > 0) {
+        throw new Error("The server returned no sessions. Please try again.");
+      }
+
+      cache.set(cacheKey, { items: list, saved: savedIds });
       setItems(list);
       setSaved(savedIds);
     } catch (e) {
+      if (id !== requestId.current) return;
       // Keep showing cached data if a background refresh fails
-      if (!cached)
+      if (!cached) {
+        setItems([]);
         setError(e instanceof Error ? e.message : "Could not load the agenda.");
+      }
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, [token, authLoading, cacheKey]);
 
