@@ -7,9 +7,18 @@ export const isRecord = (value: unknown): value is RawRecord =>
 export const asRecord = (value: unknown): RawRecord =>
   isRecord(value) ? value : {};
 
-export const text = (value: unknown): string =>
-  typeof value === "string" || typeof value === "number" ? String(value) : "";
-
+export const text = (value: unknown): string => {
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "number") return String(value);
+  if (Array.isArray(value)) {
+    // ["Title"] or [["Title"]]: use the first non-empty entry
+    for (const item of value) {
+      const s = text(item);
+      if (s) return s;
+    }
+  }
+  return "";
+};
 /** First non-empty text among several possible field names. */
 export const pick = (raw: RawRecord, keys: readonly string[]): string => {
   const key = keys.find((k) => text(raw[k]));
@@ -26,7 +35,8 @@ export const pickOptional = (
 export const firstDefined = (
   raw: RawRecord,
   keys: readonly string[],
-): unknown => keys.map((k) => raw[k]).find((v) => v !== null && v !== undefined);
+): unknown =>
+  keys.map((k) => raw[k]).find((v) => v !== null && v !== undefined);
 
 export const fullName = (raw: RawRecord): string =>
   [text(raw.first_name), text(raw.last_name)].filter(Boolean).join(" ");
