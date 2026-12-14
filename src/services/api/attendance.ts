@@ -17,7 +17,15 @@ const STATUSES = ["attended", "partial", "missed", "absent"] as const;
 
 export type AttendanceKind = "time-in" | "time-out";
 export type AttendanceStatus = (typeof STATUSES)[number];
-
+type RawAttendance = {
+  id?: string;
+  agenda_id?: string;
+  time_in?: string | null;
+  time_out?: string | null;
+  status?: string;
+  agenda?: RawRecord | null;
+  created_at?: string;
+};
 export type AttendanceRecord = {
   id: string;
   title: string;
@@ -74,7 +82,7 @@ function mapAttendance(raw: RawRecord, index: number): AttendanceRecord | null {
 /** Rows without a user field are trusted to the endpoint's scope. */
 const belongsTo = (userId: string | number) => (raw: unknown) => {
   if (!isRecord(raw)) return false;
-  const owner = pick(raw, ["user_id", "user_uid", "uid"]);
+  const owner = pick(raw, ["user_id", "user_uid"]);
   return !owner || owner === String(userId);
 };
 
@@ -120,24 +128,37 @@ export const submitAttendance = (
 };
 
 /** GET /api/attendances/attendance/{eventId}/user/{userId} */
-export const getAttendanceSummary = (
+// src/services/api.ts
+// src/services/api.ts
+
+/** GET /api/attendances — logged-in user's attendance rows */
+export async function getAttendanceSummary(
   eventId: string | number,
   userId: string | number,
   token: string,
-): Promise<AttendanceSummary> =>
-  request(couldntLoad("your attendance"), async () => {
-    const path = endpoint("attendances", "attendance", eventId, "user", userId);
-    const data = await getData(path, token);
-    if (!isRecord(data)) throw new ApiError("Unexpected attendance response.");
+): Promise<AttendanceSummary> {
+  const { data } = await http.get(endpoint("attendances"), withAuth(token));
 
-    const rows = extractList(data, ["attendances", "data"]) ?? [];
-    console.log("ATTENDANCE raw rows:", rows); 
-    console.log("ATTENDANCE userId:", userId);  
-    const records = mapRecords(rows.filter(belongsTo(userId)), mapAttendance);
-console.log("ATTENDANCE mapped:", records.length, "of", rows.length);
-    return {
-      entries: Number(data.entries) || records.length,
-      ...summarizeCounts(data.status_counts, records),
-      records,
-    };
-  });
+  // AttendanceResource::collection → a bare array. Older shape → { attendances: [...] }
+  const rows = (extractList(data) ?? []).filter(isRecord) as RawRecord[];
+
+  const records: AttendanceRecord[] = rows
+    .map(mapAttendance)
+    .filter((r): r is AttendanceRecord => r !== null);
+
+  console.log(`ATTENDANCE mapped: ${records.length} of ${rows.length}`);
+
+  // Counts from the server's summary if it sent one; otherwise derive from records.
+  const serverCounts = isRecord(data)
+    ? firstDefined(data, ["status_counts"])
+    : undefined;
+  const { attended, partial, missed } = summarizeCounts(serverCounts, records);
+
+  return {
+    entries: records.length, // or a real entries count if you add one
+    attended,
+    partial,
+    missed,
+    records,
+  };
+}

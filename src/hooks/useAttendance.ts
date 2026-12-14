@@ -10,6 +10,7 @@ import {
 } from "../services/api";
 import { EVENT_ID } from "../constants/theme";
 import { useAuth } from "./useAuth";
+import { syncAttendanceNotifications } from "../features/notifications/useNotifications";
 
 export type AttendanceFeedback = { type: "success" | "error"; message: string };
 
@@ -56,6 +57,8 @@ export function useAttendance(eventIdOverride?: string | number) {
         // `getAttendanceSummary` already returns the fully-mapped shape.
         const data = await getAttendanceSummary(eventId, userId, token);
         if (alive.current) setSummary(data);
+        if (data.records.length > 0)
+          void syncAttendanceNotifications(data.records);
       } catch (e) {
         if (alive.current) {
           setError(messageOf(e, "Could not load your attendance."));

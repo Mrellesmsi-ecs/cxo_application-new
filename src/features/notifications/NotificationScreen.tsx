@@ -3,13 +3,22 @@ import {
   Animated,
   PanResponder,
   Pressable,
-  ScrollView,
   StyleSheet,
   Switch,
   Text,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import ReAnimated, {
+  useSharedValue,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  withRepeat,
+  withTiming,
+  withSequence,
+  Easing,
+  cancelAnimation,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   useNotifications,
@@ -21,6 +30,8 @@ import {
   AppNotification,
   Category,
 } from "./useNotifications";
+import { useAttendance } from "@/hooks/useAttendance";
+import PullToRefresh from "../../components/layout/PullTabRefresh";
 
 const ACCENT = "#B974FF";
 const MEDIUM = { fontFamily: "Poppins_500Medium" };
@@ -35,6 +46,40 @@ const CATEGORIES: { id: Category; label: string; hint: string }[] = [
 
 let handlePageBack: (() => boolean) | null = null;
 
+// ---------- Skeleton ----------
+// A pulsing placeholder row used while a refresh is in flight.
+function SkeletonRow() {
+  const pulse = useSharedValue(0.35);
+
+  useEffect(() => {
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(0.85, { duration: 700, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0.35, { duration: 700, easing: Easing.inOut(Easing.ease) }),
+      ),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(pulse);
+  }, [pulse]);
+
+  const style = useAnimatedStyle(() => ({ opacity: pulse.value }));
+
+  return (
+    <ReAnimated.View style={[n.card, n.skeletonCard, style]}>
+      <View style={n.skeletonAvatar} />
+      <View style={n.body}>
+        <View style={n.titleLine}>
+          <View style={[n.skeletonBar, { flex: 1, maxWidth: 120 }]} />
+          <View style={[n.skeletonBar, { width: 32, marginLeft: 8 }]} />
+        </View>
+        <View style={[n.skeletonBar, { marginTop: 8, width: "80%" }]} />
+      </View>
+    </ReAnimated.View>
+  );
+}
+
+// ---------- Row ----------
 function NotificationRow(props: {
   item: AppNotification;
   unread: boolean;
@@ -150,10 +195,20 @@ function NotificationRow(props: {
 
 export function NotificationsScreen({ onBack }: { onBack: () => void }) {
   const insets = useSafeAreaInsets();
+
+  // Scroll offset is fed to PullToRefresh so it bails out when the list is scrolled.
+  const scrollY = useSharedValue(0);
+  const scrollHandler = useAnimatedScrollHandler((e) => {
+    scrollY.value = e.contentOffset.y;
+  });
+
   const { items, history, read, unread, muted, tipSeen } = useNotifications();
   const [view, setView] = useState<"list" | "settings" | "history">("list");
   const [openId, setOpenId] = useState<string | null>(null);
   const [undoId, setUndoId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useAttendance();
 
   useEffect(() => {
     handlePageBack = () => {
@@ -172,6 +227,19 @@ export function NotificationsScreen({ onBack }: { onBack: () => void }) {
     return () => clearTimeout(timer);
   }, [undoId]);
 
+  // Refresh handler: replace the inner `useNotifications` call with your real
+  // refetch if it exposes one. Until then this is just a timed placeholder so
+  // the skeleton is visible for at least the MIN_SPIN_MS window.
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      // e.g. await fetchNotifications();
+      await new Promise((r) => setTimeout(r, 700));
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const heading =
     view === "list"
       ? "Notifications"
@@ -179,8 +247,12 @@ export function NotificationsScreen({ onBack }: { onBack: () => void }) {
         ? "Settings"
         : "History";
 
+  const listView = view === "list";
+  const showSkeletons = refreshing;
+
   return (
     <View style={n.screen}>
+      {/* Header stays OUTSIDE the pull area so it doesn't translate */}
       <View style={n.header}>
         <Pressable
           onPress={() => (view === "list" ? onBack() : setView("list"))}
@@ -211,91 +283,105 @@ export function NotificationsScreen({ onBack }: { onBack: () => void }) {
         </Pressable>
       )}
 
-      <ScrollView
-        contentContainerStyle={[
-          n.content,
-          { paddingBottom: insets.bottom + 96 },
-        ]}
-      >
-        {view === "list" && items.length === 0 && (
-          <View style={n.empty}>
-            <Text style={n.emptyTitle}>No notifications yet</Text>
-            <Text style={n.emptyText}>
-              Your notifications will appear here.
-            </Text>
-            <Pressable onPress={() => setView("history")}>
-              <Text style={n.link}>Go to historical notifications.</Text>
-            </Pressable>
-          </View>
-        )}
+      {/* PullToRefresh wraps ONLY the ScrollView */}
+      <PullToRefresh scrollY={scrollY} enabled={listView} onRefresh={onRefresh}>
+        <ReAnimated.ScrollView
+          onScroll={scrollHandler}
+          scrollEventThrottle={16}
+          contentContainerStyle={[
+            n.content,
+            { paddingBottom: insets.bottom + 96 },
+          ]}
+        >
+          {showSkeletons && listView && (
+            <>
+              {[0, 1, 2].map((i) => (
+                <SkeletonRow key={`s-${i}`} />
+              ))}
+            </>
+          )}
 
-        {view === "list" && items.length > 0 && (
-          <>
-            <View style={n.sectionLine}>
-              <Text style={n.section}>Previously</Text>
-              {unread > 0 && (
-                <Pressable onPress={() => markRead(items.map((i) => i.id))}>
-                  <Text style={n.link}>Mark all as read</Text>
-                </Pressable>
-              )}
-            </View>
-            {items.map((item) => (
-              <NotificationRow
-                key={item.id}
-                item={item}
-                unread={!read.includes(item.id)}
-                isOpen={openId === item.id}
-                onOpenChange={(open) =>
-                  setOpenId((curr) =>
-                    open ? item.id : curr === item.id ? null : curr,
-                  )
-                }
-                onPress={() => markRead([item.id])}
-                onDelete={() => {
-                  removeNotification(item.id);
-                  setUndoId(item.id);
-                  setOpenId(null);
-                }}
-              />
-            ))}
-          </>
-        )}
-
-        {view === "settings" &&
-          CATEGORIES.map((category) => (
-            <View key={category.id} style={[n.card, n.setting]}>
-              <View style={n.body}>
-                <Text style={n.title}>{category.label}</Text>
-                <Text style={n.message}>{category.hint}</Text>
-              </View>
-              <Switch
-                value={!muted.includes(category.id)}
-                onValueChange={(on) => setMuted(category.id, !on)}
-                trackColor={{ false: "#3A3346", true: ACCENT }}
-                thumbColor="#FFF"
-              />
-            </View>
-          ))}
-
-        {view === "history" && history.length === 0 && (
-          <Text style={[n.emptyText, n.historyEmpty]}>
-            Deleted notifications will appear here.
-          </Text>
-        )}
-        {view === "history" &&
-          history.map((item) => (
-            <View key={item.id} style={[n.card, n.setting]}>
-              <View style={n.body}>
-                <Text style={n.title}>{item.title}</Text>
-                <Text style={n.message}>{item.date}</Text>
-              </View>
-              <Pressable onPress={() => restoreNotification(item.id)}>
-                <Text style={n.link}>Restore</Text>
+          {!showSkeletons && listView && items.length === 0 && (
+            <View style={n.empty}>
+              <Text style={n.emptyTitle}>No notifications yet</Text>
+              <Text style={n.emptyText}>
+                Your notifications will appear here.
+              </Text>
+              <Pressable onPress={() => setView("history")}>
+                <Text style={n.link}>Go to historical notifications.</Text>
               </Pressable>
             </View>
-          ))}
-      </ScrollView>
+          )}
 
+          {!showSkeletons && listView && items.length > 0 && (
+            <>
+              <View style={n.sectionLine}>
+                <Text style={n.section}>Previously</Text>
+                {unread > 0 && (
+                  <Pressable onPress={() => markRead(items.map((i) => i.id))}>
+                    <Text style={n.link}>Mark all as read</Text>
+                  </Pressable>
+                )}
+              </View>
+              {items.map((item) => (
+                <NotificationRow
+                  key={item.id}
+                  item={item}
+                  unread={!read.includes(item.id)}
+                  isOpen={openId === item.id}
+                  onOpenChange={(open) =>
+                    setOpenId((curr) =>
+                      open ? item.id : curr === item.id ? null : curr,
+                    )
+                  }
+                  onPress={() => markRead([item.id])}
+                  onDelete={() => {
+                    removeNotification(item.id);
+                    setUndoId(item.id);
+                    setOpenId(null);
+                  }}
+                />
+              ))}
+            </>
+          )}
+
+          {view === "settings" &&
+            CATEGORIES.map((category) => (
+              <View key={category.id} style={[n.card, n.setting]}>
+                <View style={n.body}>
+                  <Text style={n.title}>{category.label}</Text>
+                  <Text style={n.message}>{category.hint}</Text>
+                </View>
+                <Switch
+                  value={!muted.includes(category.id)}
+                  onValueChange={(on) => setMuted(category.id, !on)}
+                  trackColor={{ false: "#3A3346", true: ACCENT }}
+                  thumbColor="#FFF"
+                />
+              </View>
+            ))}
+
+          {view === "history" && history.length === 0 && (
+            <Text style={[n.emptyText, n.historyEmpty]}>
+              Deleted notifications will appear here.
+            </Text>
+          )}
+          {view === "history" &&
+            history.map((item) => (
+              <View key={item.id} style={[n.card, n.setting]}>
+                <View style={n.body}>
+                  <Text style={n.title}>{item.title}</Text>
+                  <Text style={n.message}>{item.date}</Text>
+                </View>
+                <Pressable onPress={() => restoreNotification(item.id)}>
+                  <Text style={n.link}>Restore</Text>
+                </Pressable>
+              </View>
+            ))}
+        </ReAnimated.ScrollView>
+      </PullToRefresh>
+
+      {/* Snackbar stays outside — fixed, absolute, doesn't bounce */}
       {undoId && view === "list" && (
         <View style={[n.snackbar, { bottom: insets.bottom + 16 }]}>
           <Text style={n.snackbarText}>Notification deleted</Text>
@@ -439,4 +525,18 @@ const n = StyleSheet.create({
   },
   snackbarText: { ...MEDIUM, fontSize: 13, color: "#FFF" },
   undo: { ...BOLD, fontSize: 13, color: "#D9B3FF" },
+
+  // ---- Skeleton styles ----
+  skeletonCard: { alignItems: "center" },
+  skeletonAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.08)",
+  },
+  skeletonBar: {
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: "rgba(255,255,255,0.08)",
+  },
 });
