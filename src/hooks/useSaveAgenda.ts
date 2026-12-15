@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAudioPlayer } from "expo-audio";
-import { saveSelectedAgendas } from "@/services/api";
+import {
+  saveSelectedAgendas,
+  AgendaBuilderItem,
+  getAgendaBuilderItems,
+  getSelectedAgendas,
+} from "@/services/api";
 import { EVENT_ID } from "@/constants/theme";
 import { SUCCESS_SOUND } from "../constants/notifications";
 
@@ -59,4 +64,32 @@ export function useSaveAgenda(token?: string) {
   );
 
   return { saving, success, error, save, reset };
+}
+
+
+type Snapshot = { items: AgendaBuilderItem[]; saved: string[] };
+
+// Last good result per user
+const cache = new Map<string, Snapshot>();
+
+// Requests still in progress, shared by every component using the hook
+const inFlight = new Map<string, Promise<Snapshot>>();
+
+function fetchSnapshot(key: string, token?: string): Promise<Snapshot> {
+  let request = inFlight.get(key);
+
+  if (!request) {
+    request = Promise.all([
+      getAgendaBuilderItems(EVENT_ID, token),
+      token
+        ? getSelectedAgendas(EVENT_ID, token).catch(
+            () => cache.get(key)?.saved ?? [],
+          )
+        : Promise.resolve<string[]>([]),
+    ])
+      .then(([items, saved]) => ({ items, saved }))
+      .finally(() => inFlight.delete(key));
+    inFlight.set(key, request);
+  }
+  return request;
 }

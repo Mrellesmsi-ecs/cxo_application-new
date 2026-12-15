@@ -33,6 +33,7 @@ export type AttendanceRecord = {
   date: string;
   timeIn?: string;
   timeOut?: string;
+  agendaId?: string;
   brand?: string;
   status?: AttendanceStatus;
 };
@@ -52,6 +53,16 @@ const deriveStatus = (timeIn?: string, timeOut?: string): AttendanceStatus => {
   return timeOut ? "attended" : "partial";
 };
 
+const toClock = (value: unknown) => {
+  if (
+    typeof value === "string" &&
+    /^\d{1,2}:\d{2}\s?[AP]M$/i.test(value.trim())
+  ) {
+    return value.trim();
+  }
+  return clockLabel(value as Parameters<typeof clockLabel>[0]);
+};
+
 function mapAttendance(raw: RawRecord, index: number): AttendanceRecord | null {
   // The session can be under `agenda`, `session`, or flattened.
   const session = [raw.agenda, raw.session].find(isRecord) ?? raw;
@@ -59,14 +70,15 @@ function mapAttendance(raw: RawRecord, index: number): AttendanceRecord | null {
   const title = readSessionTitle(session);
   if (!title) return null;
 
-  const timeIn = clockLabel(firstDefined(raw, ["time_in", "timeIn", "timein"]));
-  const timeOut = clockLabel(
+  const timeIn = toClock(firstDefined(raw, ["time_in", "timeIn", "timein"]));
+  const timeOut = toClock(
     firstDefined(raw, ["time_out", "timeOut", "timeout"]),
   );
   const status = firstDefined(raw, ["status", "attendance_status", "state"]);
 
   return {
     id: pick(raw, ["id", "attendance_id", "uid"]) || `attendance-${index}`,
+    agendaId: pick(raw, ["agenda_id"]) || undefined,
     title,
     venue: pickOptional(session, VENUE_KEYS),
     date: parseLocalTime(pick(session, ["start_time", "start"]))?.date ?? "",
@@ -137,10 +149,16 @@ export async function getAttendanceSummary(
   userId: string | number,
   token: string,
 ): Promise<AttendanceSummary> {
-  const { data } = await http.get(endpoint("attendances"), withAuth(token));
+  const { data } = await http.get(
+    endpoint("attendances", "attendance", eventId, "user", userId),
+    withAuth(token),
+  );
 
   // AttendanceResource::collection → a bare array. Older shape → { attendances: [...] }
-  const rows = (extractList(data) ?? []).filter(isRecord) as RawRecord[];
+  const list = extractList(data, ["attendances", "data"]);
+  if (!list) throw new ApiError("Unexpected attendance response.");
+
+  const rows = list.filter(isRecord) as RawRecord[];
 
   const records: AttendanceRecord[] = rows
     .map(mapAttendance)

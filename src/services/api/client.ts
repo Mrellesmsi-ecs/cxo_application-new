@@ -37,6 +37,13 @@ http.interceptors.request.use((config) => {
 http.interceptors.response.use(
   (response) => {
     logger.info(`← ${response.status} ${describe(response.config)}`);
+    if (response.config.url?.includes("attendances")) {
+      console.log(
+        "ATTENDANCE raw:",
+        JSON.stringify(response.data).slice(0, 1500),
+      );
+    }
+
     return response;
   },
   async (error) => {
@@ -68,6 +75,7 @@ http.interceptors.response.use(
       server: response?.data,
       sent: redact(config?.data),
     });
+
     return Promise.reject(error);
   },
 );
