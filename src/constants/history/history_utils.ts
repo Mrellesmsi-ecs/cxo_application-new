@@ -18,22 +18,28 @@ export const dayLabel = (day: number) =>
 
 /** Sessions per day, and a title -> day lookup for tagging attendance rows. */
 export function indexAgenda(items: AgendaBuilderItem[]) {
+  const dayById = new Map<string, number>();
   const dayByTitle = new Map<string, number>();
   const totals = new Map<number, number>();
+
   for (const item of items) {
+    dayById.set(String(item.id), item.day);
     dayByTitle.set(normalize(item.title), item.day);
     totals.set(item.day, (totals.get(item.day) ?? 0) + 1);
   }
-  return { dayByTitle, totals };
+  return { dayById, dayByTitle, totals };
 }
 
 export const withDay = (
   records: AttendanceRecord[],
-  dayByTitle: Map<string, number>,
+  { dayById, dayByTitle }: ReturnType<typeof indexAgenda>,
 ): HistoryRecord[] =>
   records.map((r) => ({
     ...r,
-    day: dayByTitle.get(normalize(r.title)) ?? UNKNOWN_DAY,
+    day:
+      dayById.get(r.agendaId ?? "") ??
+      dayByTitle.get(normalize(r.title)) ??
+      UNKNOWN_DAY,
   }));
 
 export function countByStatus(

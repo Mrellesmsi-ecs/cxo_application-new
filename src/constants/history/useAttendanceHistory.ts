@@ -19,10 +19,10 @@ export function useAttendanceHistory() {
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [refreshing, setRefreshing] = useState(false);
 
-  const records = useMemo(() => {
-    const { dayByTitle } = indexAgenda(agenda.items);
-    return withDay(attendance.summary?.records ?? [], dayByTitle);
-  }, [agenda.items, attendance.summary]);
+  const records = useMemo(
+    () => withDay(attendance.summary?.records ?? [], indexAgenda(agenda.items)),
+    [agenda.items, attendance.summary],
+  );
   const counts = useMemo(() => countByStatus(records), [records]);
 
   const dayStats = useMemo(

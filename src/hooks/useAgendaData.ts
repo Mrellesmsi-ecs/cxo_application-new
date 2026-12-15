@@ -12,6 +12,29 @@ type Snapshot = { items: AgendaBuilderItem[]; saved: string[] };
 // Last good result per user: reopening the screen is instant, then refreshes quietly
 const cache = new Map<string, Snapshot>();
 
+// NEW: requests still in progress, shared by every component using the hook
+const inFlight = new Map<string, Promise<Snapshot>>();
+
+// NEW
+function fetchSnapshot(key: string, token?: string): Promise<Snapshot> {
+  let request = inFlight.get(key);
+
+  if (!request) {
+    request = Promise.all([
+      getAgendaBuilderItems(EVENT_ID, token),
+      token
+        ? getSelectedAgendas(EVENT_ID, token).catch(
+            () => cache.get(key)?.saved ?? [], // keep the last known picks
+          )
+        : Promise.resolve<string[]>([]),
+    ])
+      .then(([items, saved]) => ({ items, saved }))
+      .finally(() => inFlight.delete(key));
+    inFlight.set(key, request);
+  }
+  return request;
+}
+
 export function useAgendaData() {
   const { user, loading: authLoading } = useAuth();
   const token = user?.token;
@@ -40,12 +63,11 @@ export function useAgendaData() {
     setError(null);
 
     try {
-      const [list, savedIds] = await Promise.all([
-        getAgendaBuilderItems(EVENT_ID, token),
-        token
-          ? getSelectedAgendas(EVENT_ID, token).catch(() => [] as string[])
-          : Promise.resolve([] as string[]),
-      ]);
+      // CHANGED: replaces the old Promise.all
+      const { items: list, saved: savedIds } = await fetchSnapshot(
+        cacheKey,
+        token,
+      );
       if (id !== requestId.current) return;
 
       // TEMPORARY: remove once the empty list is explained
