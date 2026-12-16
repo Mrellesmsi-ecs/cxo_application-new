@@ -6,6 +6,7 @@ export type MainTabParamList = {
   Search: undefined;
   Events: undefined;
   Profile: undefined;
+  Messages: { eventId?: string | number } | undefined;
 };
 
 export interface User {

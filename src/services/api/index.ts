@@ -11,3 +11,4 @@ export { logger } from "./logger";
 
 export * from "./booths";
 export * from "./Search";
+export * from "./rooms";

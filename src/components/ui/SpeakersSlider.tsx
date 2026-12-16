@@ -783,7 +783,7 @@ type AllSpeakersProps = {
   onBack: () => void;
 };
 
-function AllSpeakers({
+export function AllSpeakers({
   speakers,
   favorites,
   onToggleFavorite,

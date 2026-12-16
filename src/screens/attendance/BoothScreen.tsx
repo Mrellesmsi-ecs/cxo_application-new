@@ -1,106 +1,130 @@
-import React, { memo, useCallback, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
-  ActivityIndicator,
+  Animated,
+  Easing,
   FlatList,
-  ListRenderItem,
   Pressable,
   RefreshControl,
   Text,
   View,
+  type ListRenderItemInfo,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BoothCard } from "@/components/ui/BoothCard";
+import { ACCENT, BOLD, MEDIUM } from "@/constants/theme";
+import { useBoothPassport, type BoothFilter } from "@/hooks/useBoothPassport";
+import type { BoothAttendanceRecord } from "@/services/api";
 
-import { useAuth } from "../../hooks/useAuth";
-import { useAsync } from "../../hooks/useAsync";
-import {
-  getBoothPassport,
-  type BoothAttendanceRecord,
-} from "../../services/api";
-import { EVENT_ID } from "../../constants/theme";
-import { ACCENT, BOLD, MEDIUM } from "../../constants/theme";
+// ---------------------------------------------------------------------------
+// Constants & Helpers (DRY)
+// ---------------------------------------------------------------------------
 
-const SEMI = { fontFamily: "Poppins_600SemiBold" };
+const INITIAL_VISIBLE_COUNT = 8;
+const SKELETON_ITEM_COUNT = 6;
+const EXPAND_SKELETON_DELAY_MS = 450;
 
-type Filter = "all" | "visited" | "not-visited";
+const FILTERS: { key: BoothFilter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "visited", label: "Visited" },
+  { key: "not-visited", label: "Not visited" },
+];
 
-/* -------------------------------------------------------------------------- */
-/*                                    Row                                     */
-/* -------------------------------------------------------------------------- */
+const EMPTY_COPY: Record<BoothFilter, string> = {
+  all: "No booths have been listed for this event yet.",
+  visited: "You haven't visited a booth yet. Scan a booth QR code to start.",
+  "not-visited": "You've visited every booth. Nice work!",
+};
 
-const BoothRow = memo(function BoothRow({
-  item,
+const keyExtractor = (booth: BoothAttendanceRecord) => booth.id;
+
+// ---------------------------------------------------------------------------
+// Skeleton Primitives
+// ---------------------------------------------------------------------------
+
+function usePulseAnimation() {
+  const pulse = useRef(new Animated.Value(0.45)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 0.9,
+          duration: 750,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0.45,
+          duration: 750,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  return pulse;
+}
+
+function SkeletonBlock({
+  pulse,
+  className,
 }: {
-  item: BoothAttendanceRecord;
+  pulse: Animated.Value;
+  className: string;
 }) {
-  const visited = item.status === "visited";
   return (
-    <View className="mb-2 flex-row items-center rounded-2xl border border-white/10 bg-[#1A1524] px-4 py-3">
-      <View className="flex-1 pr-3">
-        <Text style={BOLD} numberOfLines={1} className="text-sm text-white">
-          {item.brandName}
-        </Text>
-        {!!item.boothName && (
-          <View className="mt-0.5 flex-row items-center">
-            <Ionicons name="location-outline" size={12} color={ACCENT} />
-            <Text
-              style={MEDIUM}
-              className="ml-1 text-[10px] text-white/50"
-              numberOfLines={1}
-            >
-              {item.boothName}
-            </Text>
-          </View>
-        )}
-        {visited && !!item.pmName && (
-          <View className="mt-0.5 flex-row items-center">
-            <Ionicons name="person-outline" size={12} color={ACCENT} />
-            <Text
-              style={MEDIUM}
-              className="ml-1 text-[10px] text-white/50"
-              numberOfLines={1}
-            >
-              {item.pmName}
-            </Text>
-          </View>
-        )}
+    <Animated.View
+      style={{ opacity: pulse }}
+      className={`bg-white/10 ${className}`}
+    />
+  );
+}
+
+function BoothCardSkeleton({ pulse }: { pulse: Animated.Value }) {
+  return (
+    <View className="mb-3 flex-row items-center rounded-2xl bg-[#1A1524] p-4">
+      {/* Avatar Square */}
+      <SkeletonBlock pulse={pulse} className="h-12 w-12 rounded-xl" />
+
+      {/* Title + Subtitle */}
+      <View className="mx-3 flex-1 justify-center">
+        <SkeletonBlock pulse={pulse} className="h-4 w-28 rounded-md" />
+        <SkeletonBlock pulse={pulse} className="mt-2 h-3 w-36 rounded-md" />
       </View>
 
-      <View className="items-end">
-        <View
-          className={`rounded-full border px-2.5 py-0.5 ${
-            visited
-              ? "border-emerald-400/20 bg-emerald-400/10"
-              : "border-white/10 bg-white/5"
-          }`}
-        >
-          <Text
-            style={BOLD}
-            className={`text-[10px] uppercase ${
-              visited ? "text-emerald-400" : "text-white/40"
-            }`}
-          >
-            {visited ? "Visited" : "Not visited"}
-          </Text>
-        </View>
-        <Text
-          style={SEMI}
-          className={`mt-1 text-[11px] ${
-            visited ? "text-[#B974FF]" : "text-white/30"
-          }`}
-        >
-          {visited ? (item.scannedAt ?? "—") : "—"}
-        </Text>
-      </View>
+      {/* Right Status Circle */}
+      <SkeletonBlock pulse={pulse} className="h-6 w-6 rounded-full" />
     </View>
   );
-});
+}
 
-/* -------------------------------------------------------------------------- */
-/*                                  Filter Bar                                */
-/* -------------------------------------------------------------------------- */
+function BoothListSkeleton() {
+  const pulse = usePulseAnimation();
 
-const FilterChip = memo(function FilterChip({
+  return (
+    <View className="px-5 pt-1">
+      {Array.from({ length: SKELETON_ITEM_COUNT }).map((_, index) => (
+        <BoothCardSkeleton key={`skeleton-${index}`} pulse={pulse} />
+      ))}
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Sub-Components
+// ---------------------------------------------------------------------------
+
+function FilterTab({
   label,
   count,
   active,
@@ -114,234 +138,231 @@ const FilterChip = memo(function FilterChip({
   return (
     <Pressable
       onPress={onPress}
-      accessibilityRole="button"
+      accessibilityRole="tab"
       accessibilityState={{ selected: active }}
-      className={`flex-1 items-center rounded-full py-2 ${
-        active ? "bg-[#B974FF]" : "bg-[#1A1524]"
+      accessibilityLabel={`${label}, ${count} booths`}
+      className={`h-11 flex-1 items-center justify-center rounded-full ${
+        active ? "bg-[#B974FF]" : ""
       }`}
     >
       <Text
         style={BOLD}
         className={`text-[12px] ${active ? "text-[#1A0B2E]" : "text-white/60"}`}
       >
-        {label}
-        <Text style={SEMI} className="text-[10px]">
-          {`  ${count}`}
-        </Text>
+        {label} {count}
       </Text>
     </Pressable>
   );
-});
+}
 
-/* -------------------------------------------------------------------------- */
-/*                                   Screen                                   */
-/* -------------------------------------------------------------------------- */
+// ---------------------------------------------------------------------------
+// Main Screen
+// ---------------------------------------------------------------------------
 
 export function BoothScreen({ onBack }: { onBack: () => void }) {
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
-  const [filter, setFilter] = useState<Filter>("all");
-  const [refreshing, setRefreshing] = useState(false);
+  const listRef = useRef<FlatList<BoothAttendanceRecord>>(null);
+  const expandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const eventId = (user as any)?.eventId ?? EVENT_ID;
-  const userId = user?.id;
-  const token = user?.token;
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [isExpanding, setIsExpanding] = useState(false);
 
-  const { data, loading, error, reload } = useAsync(
-    () =>
-      userId && token
-        ? getBoothPassport(eventId, userId, token)
-        : Promise.resolve<BoothAttendanceRecord[]>([]),
-    [eventId, userId, token],
+  const {
+    booths,
+    counts,
+    filter,
+    setFilter,
+    loading,
+    refreshing,
+    refresh,
+    error,
+  } = useBoothPassport();
+
+  const progress = counts.all ? counts.visited / counts.all : 0;
+
+  useEffect(() => {
+    return () => {
+      if (expandTimerRef.current) clearTimeout(expandTimerRef.current);
+    };
+  }, []);
+
+  const handleFilterChange = useCallback(
+    (nextFilter: BoothFilter) => {
+      if (nextFilter === filter) return;
+      if (expandTimerRef.current) clearTimeout(expandTimerRef.current);
+      setIsExpanded(false);
+      setIsExpanding(false);
+      setFilter(nextFilter);
+    },
+    [filter, setFilter],
   );
 
-  const booths = data ?? [];
+  const visibleBooths = useMemo(() => {
+    if (isExpanded) return booths;
+    return booths.slice(0, INITIAL_VISIBLE_COUNT);
+  }, [booths, isExpanded]);
 
-  const counts = useMemo(() => {
-    const visited = booths.filter((b) => b.status === "visited").length;
-    return {
-      all: booths.length,
-      visited,
-      "not-visited": booths.length - visited,
-    } as const;
-  }, [booths]);
+  const hasMoreThanInitial = booths.length > INITIAL_VISIBLE_COUNT;
 
-  const filtered = useMemo(() => {
-    if (filter === "all") return booths;
-    return booths.filter((b) => b.status === filter);
-  }, [booths, filter]);
-
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      await reload();
-    } finally {
-      setRefreshing(false);
+  const handleToggleExpand = useCallback(() => {
+    if (isExpanded) {
+      if (expandTimerRef.current) clearTimeout(expandTimerRef.current);
+      setIsExpanding(false);
+      setIsExpanded(false);
+      listRef.current?.scrollToOffset({ offset: 0, animated: true });
+      return;
     }
-  }, [reload]);
 
-  const renderItem: ListRenderItem<BoothAttendanceRecord> = useCallback(
-    ({ item }) => <BoothRow item={item} />,
-    [],
-  );
+    setIsExpanding(true);
+    expandTimerRef.current = setTimeout(() => {
+      setIsExpanded(true);
+      setIsExpanding(false);
+    }, EXPAND_SKELETON_DELAY_MS);
+  }, [isExpanded]);
 
-  const header = useMemo(
-    () => (
-      <View className="pb-3 pt-2">
-        <Text
-          style={MEDIUM}
-          className="mb-2 text-[10px] uppercase tracking-wider text-white/40"
-        >
-          Booth
-          <Text className="text-transparent">{" ".repeat(40)}</Text>
-        </Text>
-      </View>
+  const renderItem = useCallback(
+    ({ item }: ListRenderItemInfo<BoothAttendanceRecord>) => (
+      <BoothCard booth={item} />
     ),
     [],
   );
 
-  const empty = useMemo(() => {
-    if (loading) {
-      return (
-        <View className="items-center py-10">
-          <ActivityIndicator color={ACCENT} size="large" />
-        </View>
-      );
-    }
-    if (error) {
-      return (
-        <View className="mt-4 items-center rounded-2xl border border-red-500/20 bg-red-500/10 p-6">
-          <Ionicons name="cloud-offline-outline" size={32} color="#F87171" />
-          <Text
-            style={MEDIUM}
-            className="mt-3 text-center text-xs text-white/60"
-          >
-            {error}
-          </Text>
-          <Pressable
-            onPress={reload}
-            className="mt-4 rounded-full bg-[#F87171] px-5 py-2"
-          >
-            <Text style={BOLD} className="text-xs text-[#1A0B2E]">
-              Try Again
-            </Text>
-          </Pressable>
-        </View>
-      );
-    }
-    return (
-      <View className="mt-8 items-center px-6">
-        <View className="mb-4 h-20 w-20 items-center justify-center rounded-full bg-[#1A1524]">
-          <Ionicons
-            name={
-              filter === "not-visited"
-                ? "checkmark-done-outline"
-                : "map-outline"
-            }
-            size={40}
-            color="rgba(255,255,255,0.2)"
-          />
-        </View>
-        <Text style={BOLD} className="text-center text-lg text-white">
-          {filter === "visited"
-            ? "No booths visited yet"
-            : filter === "not-visited"
-              ? "All booths visited "
-              : "No booths available"}
-        </Text>
-        <Text
-          style={MEDIUM}
-          className="mt-2 text-center text-xs leading-5 text-white/50"
+  const isShowingSkeleton = loading || isExpanding;
+  const ListFooter = useCallback(
+    () =>
+      hasMoreThanInitial ? (
+        <Pressable
+          onPress={handleToggleExpand}
+          accessibilityRole="button"
+          accessibilityLabel={
+            isExpanded ? "See less booths" : "See more booths"
+          }
+          className="mt-2 h-12 flex-row items-center justify-center rounded-full bg-[#1A1524] px-5 active:opacity-80"
         >
-          {filter === "visited"
-            ? "Visit sponsor booths and ask them to scan your QR code."
-            : filter === "not-visited"
-              ? "You've collected every booth in this event."
-              : "The booth list isn't available yet."}
-        </Text>
-      </View>
-    );
-  }, [loading, error, filter, reload]);
-
+          <Text style={BOLD} className="text-[13px] text-[#B974FF]">
+            {isExpanded
+              ? "See less"
+              : `See more (${booths.length - INITIAL_VISIBLE_COUNT})`}
+          </Text>
+          <Ionicons
+            name={isExpanded ? "chevron-up" : "chevron-down"}
+            size={16}
+            color="#B974FF"
+            style={{ marginLeft: 6 }}
+          />
+        </Pressable>
+      ) : undefined,
+    [hasMoreThanInitial, isExpanded, handleToggleExpand, booths.length],
+  );
   return (
-    <View className="flex-1 bg-[#0D0A14]">
+    <View className="flex-1 bg-[#0D0A14]" style={{ paddingTop: insets.top }}>
       {/* Header */}
-      <View className="h-14 flex-row items-center px-4">
+      <View className="h-14 flex-row items-center px-5">
         <Pressable
           onPress={onBack}
           accessibilityRole="button"
           accessibilityLabel="Back"
-          className="h-10 w-10 items-center justify-center rounded-full bg-[#1A1524]"
+          className="h-11 w-11 items-center justify-center rounded-full bg-[#1A1524]"
         >
           <Ionicons name="chevron-back" size={22} color="#FFF" />
         </Pressable>
         <Text style={BOLD} className="ml-3 text-lg text-white">
-          Exhibit Passport
+          Exhibit passport
         </Text>
       </View>
 
-      {/* Filter chips */}
-      <View className="mx-5 mb-3 flex-row gap-2">
-        <FilterChip
-          label="All"
-          count={counts.all}
-          active={filter === "all"}
-          onPress={() => setFilter("all")}
-        />
-        <FilterChip
-          label="Visited"
-          count={counts.visited}
-          active={filter === "visited"}
-          onPress={() => setFilter("visited")}
-        />
-        <FilterChip
-          label="Not visited"
-          count={counts["not-visited"]}
-          active={filter === "not-visited"}
-          onPress={() => setFilter("not-visited")}
-        />
+      {/* Progress & Filters */}
+      <View className="px-5 pb-3 pt-2">
+        <View className="rounded-2xl bg-[#1A1524] p-4">
+          <View className="flex-row items-end justify-between">
+            <Text style={BOLD} className="text-2xl text-white">
+              {counts.visited}
+              <Text style={MEDIUM} className="text-sm text-white/50">
+                {"  "}of {counts.all} booths
+              </Text>
+            </Text>
+            <Text style={BOLD} className="text-sm text-[#B974FF]">
+              {Math.floor(progress * 100)}%
+            </Text>
+          </View>
+          <View className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
+            <View
+              className="h-2 rounded-full bg-[#B974FF]"
+              style={{ width: `${progress * 100}%` }}
+            />
+          </View>
+        </View>
+
+        <View className="mt-3 flex-row rounded-full bg-[#1A1524] p-1">
+          {FILTERS.map(({ key, label }) => (
+            <FilterTab
+              key={key}
+              label={label}
+              count={counts[key]}
+              active={filter === key}
+              onPress={() => handleFilterChange(key)}
+            />
+          ))}
+        </View>
+
+        {error && counts.all > 0 && (
+          <Text style={MEDIUM} className="mt-3 text-[12px] text-[#F87171]">
+            Couldn't refresh. Pull down to try again.
+          </Text>
+        )}
       </View>
 
-      {/* Table header row — matches the row layout */}
-      <View className="mx-5 mb-1 flex-row px-1">
-        <Text
-          style={MEDIUM}
-          className="flex-1 text-[10px] uppercase tracking-wider text-white/40"
-        >
-          Booth
-        </Text>
-        <Text
-          style={MEDIUM}
-          className="w-[90px] text-right text-[10px] uppercase tracking-wider text-white/40"
-        >
-          Status
-        </Text>
-        <Text
-          style={MEDIUM}
-          className="w-[60px] text-right text-[10px] uppercase tracking-wider text-white/40"
-        >
-          Scanned
-        </Text>
-      </View>
-
-      <FlatList
-        data={filtered}
-        keyExtractor={(item) => item.id}
-        renderItem={renderItem}
-        contentContainerStyle={{
-          paddingBottom: insets.bottom + 40,
-          paddingHorizontal: 20,
-        }}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={ACCENT}
-          />
-        }
-        ListEmptyComponent={empty}
-      />
+      {/* Content */}
+      {isShowingSkeleton ? (
+        <BoothListSkeleton />
+      ) : (
+        <FlatList
+          ref={listRef}
+          data={visibleBooths}
+          keyExtractor={keyExtractor}
+          renderItem={renderItem}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{
+            paddingHorizontal: 20,
+            paddingBottom: insets.bottom + 32,
+          }}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refresh}
+              tintColor={ACCENT}
+              colors={[ACCENT]}
+            />
+          }
+          ListFooterComponent={ListFooter}
+          ListEmptyComponent={
+            <View className="items-center px-6 py-12">
+              <Ionicons
+                name={error ? "cloud-offline-outline" : "storefront-outline"}
+                size={32}
+                color={error ? "#F87171" : ACCENT}
+              />
+              <Text
+                style={MEDIUM}
+                className="mt-3 text-center text-[13px] leading-5 text-white/60"
+              >
+                {error ?? EMPTY_COPY[filter]}
+              </Text>
+              {error && (
+                <Pressable
+                  onPress={refresh}
+                  accessibilityRole="button"
+                  className="mt-5 h-11 justify-center rounded-full bg-[#B974FF] px-6"
+                >
+                  <Text style={BOLD} className="text-[13px] text-[#1A0B2E]">
+                    Try again
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          }
+        />
+      )}
     </View>
   );
 }
