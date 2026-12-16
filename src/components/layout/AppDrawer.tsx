@@ -25,7 +25,7 @@ import {
 import { useNotifications } from "../../features/notifications/useNotifications";
 import { NotificationsScreen } from "../../features/notifications/NotificationScreen";
 import { AttendanceScreen } from "../../screens/attendance/AttendanceScreen";
-import { BoothScreen } from "../../screens/attendance/BoothScreen"; 
+import { BoothScreen } from "@/screens/attendance/BoothScreen";
 import { PageContent } from "../../screens/conference/conferencePages";
 
 // Shared theme colors and fonts

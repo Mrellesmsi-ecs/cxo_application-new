@@ -13,7 +13,7 @@ import EventsScreen from "../screens/events/EventScreen";
 import ProfileScreen from "../screens/profile/ProfileScreen";
 import MessageScreen from "../screens/message/MessageScreen";
 import type { MainTabParamList } from "../types";
-
+import ChatRoomScreen from "@/screens/message/ChatRooScreen";
 const Tab = createBottomTabNavigator<MainTabParamList>();
 const ACTIVE = "#B974FF";
 const INACTIVE = "#FFFFFF";
@@ -118,6 +118,7 @@ export default function MainTabs() {
       <Tab.Screen name="Messages" component={MessageScreen} />
       <Tab.Screen name="Events" component={EventsScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
+     
     </Tab.Navigator>
   );
 }

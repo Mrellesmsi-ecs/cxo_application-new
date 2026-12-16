@@ -9,6 +9,8 @@ let store = {
   tipSeen: false,
   attendanceSeen: [] as string[],
   attendanceBaselined: false,
+  boothSeen: [] as string[],
+  boothBaselined: false,
   created: [] as AppNotification[], // notifications made by the app (newest first)
 };
 export type AppNotification = {
@@ -141,5 +143,37 @@ export async function syncAttendanceNotifications(records: AttendanceLike[]) {
     created,
     attendanceSeen: [...seen, ...fresh.map(attendanceKey)],
     attendanceBaselined: true,
+  });
+}
+
+type BoothVisitLike = { id: string; booth: string; scannedAt?: string };
+
+/** Turns newly scanned booths into notifications, once per booth. */
+export async function syncBoothNotifications(visits: BoothVisitLike[]) {
+  await hydration;
+
+  const seen = new Set(store.boothSeen);
+  const fresh = visits.filter((v) => !seen.has(v.id));
+  if (fresh.length === 0 && store.boothBaselined) return;
+
+  let created = store.created;
+  if (store.boothBaselined) {
+    const now = new Date();
+    const items: AppNotification[] = fresh.map((v, i) => ({
+      id: `booth-${v.id}`,
+      category: "networking",
+      title: "Booth visited",
+      message: v.scannedAt
+        ? `You were checked in at ${v.booth} at ${v.scannedAt}.`
+        : `You were checked in at ${v.booth}.`,
+      date: formatNow(new Date(now.getTime() + i)),
+    }));
+    created = [...items, ...created].slice(0, 50);
+  }
+
+  setStore({
+    created,
+    boothSeen: [...seen, ...fresh.map((v) => v.id)],
+    boothBaselined: true,
   });
 }

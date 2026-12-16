@@ -2,13 +2,14 @@ import React from "react";
 import { ActivityIndicator, View } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "../hooks/useAuth";
 import AuthStack from "./AuthStack";
 import MainTabs from "./MainTabs";
 import AppHeader from "../components/layout/AppHeader";
 import AgendaBuilder from "../screens/attendance/AgendaBuilder";
+import ChatRoomScreen from "@/screens/message/ChatRooScreen";
 
 const RootStack = createNativeStackNavigator();
 
@@ -37,6 +38,16 @@ function AgendaBuilderWithHeader() {
   );
 }
 
+function ChatRoomWithSafeArea(
+  props: React.ComponentProps<typeof ChatRoomScreen>,
+) {
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: "#0E0E12" }}>
+      <ChatRoomScreen {...props} />
+    </SafeAreaView>
+  );
+}
+
 export default function RootNavigator() {
   const { user, loading } = useAuth();
 
@@ -57,6 +68,10 @@ export default function RootNavigator() {
             <RootStack.Screen
               name="AgendaBuilder"
               component={AgendaBuilderWithHeader}
+            />
+            <RootStack.Screen
+              name="ChatRoom"
+              component={ChatRoomWithSafeArea}
             />
           </RootStack.Navigator>
         ) : (

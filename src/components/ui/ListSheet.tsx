@@ -59,7 +59,9 @@ export function ListSheet<T>({
     });
   }, [data, getSearchText, term, isActive]);
 
-  const countLabel = isActive ? `${visible.length} of ${data.length}` : subtitle;
+  const countLabel = isActive
+    ? `${visible.length} of ${data.length}`
+    : subtitle;
 
   return (
     <BottomSheet onClose={onClose}>
@@ -80,7 +82,7 @@ export function ListSheet<T>({
               </Text>
             ) : null}
 
-                       {searchable ? (
+            {searchable ? (
               <View className="mt-4 h-11 flex-row items-center rounded-full border border-white/10 bg-[#1A1524] px-4">
                 <Ionicons name="search" size={18} color="#8E8E93" />
                 <TextInput
