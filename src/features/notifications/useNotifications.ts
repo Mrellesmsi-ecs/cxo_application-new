@@ -19,6 +19,8 @@ export type AppNotification = {
   message: string;
   date: string;
   category: Category;
+  /** Set on chat notifications. Tapping them opens this room. */
+  room?: { id: string; name: string; unread: number };
 };
 
 // SAMPLE DATA
@@ -98,6 +100,59 @@ export const addNotification = (n: {
   };
   setStore({ created: [item, ...store.created].slice(0, 50) }); // keep the last 50
 };
+
+type RoomState = {
+  id: string;
+  name: string;
+  since: number | null;
+  unread: number;
+};
+
+/**
+ * Keeps one notification per liked room: created when the room is liked,
+ * bumped to the top when new messages arrive, marked read once they're seen.
+ */
+export async function syncRoomNotification(
+  before: RoomState,
+  after: RoomState,
+) {
+  await hydration;
+
+  const id = `room-${after.id}`;
+  const justLiked = before.since === null;
+
+  if (justLiked || after.unread > before.unread) {
+    const count = after.unread > 5 ? "5+" : String(after.unread);
+    const item: AppNotification = {
+      id,
+      category: "sessions",
+      title: after.name,
+      message: justLiked
+        ? "You liked this session. We'll let you know when there are new messages."
+        : `${count} new ${after.unread === 1 ? "message" : "messages"}`,
+      date: formatNow(new Date()),
+      room: { id: after.id, name: after.name, unread: after.unread },
+    };
+    setStore({
+      created: [item, ...store.created.filter((n) => n.id !== id)].slice(0, 50),
+      read: store.read.filter((v) => v !== id),
+      deleted: store.deleted.filter((v) => v !== id),
+    });
+  } else if (after.unread === 0 && before.unread > 0) {
+    setStore({
+      created: store.created.map((n) =>
+        n.id === id && n.room
+          ? {
+              ...n,
+              message: "You're all caught up.",
+              room: { ...n.room, unread: 0 },
+            }
+          : n,
+      ),
+      read: Array.from(new Set([...store.read, id])),
+    });
+  }
+}
 
 type AttendanceLike = {
   id: string;
