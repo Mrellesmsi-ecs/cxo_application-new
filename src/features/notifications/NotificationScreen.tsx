@@ -32,6 +32,7 @@ import {
 } from "./useNotifications";
 import { useAttendance } from "@/hooks/useAttendance";
 import PullToRefresh from "../../components/layout/PullTabRefresh";
+import { openChatRoom } from "@/navigation/navigationRef";
 
 const ACCENT = "#B974FF";
 const MEDIUM = { fontFamily: "Poppins_500Medium" };
@@ -175,17 +176,38 @@ function NotificationRow(props: {
           style={n.card}
         >
           <View style={n.avatar}>
-            <Text style={n.avatarText}>C.</Text>
+            {item.room ? (
+              <Ionicons name="chatbubble-ellipses" size={20} color="#1A0B2E" />
+            ) : (
+              <Text style={n.avatarText}>C.</Text>
+            )}
           </View>
           <View style={n.body}>
             <View style={n.titleLine}>
-              <Text style={n.title} numberOfLines={1}>
+              <Text style={n.title} numberOfLines={item.room ? 2 : 1}>
                 {item.title}
               </Text>
-              <Text style={n.date}>{item.date}</Text>
+              {!item.room && <Text style={n.date}>{item.date}</Text>}
               <View style={[n.dot, !unread && n.dotRead]} />
             </View>
             <Text style={n.message}>{item.message}</Text>
+            {item.room && (
+              <View style={n.roomLine}>
+                <View style={n.roomId}>
+                  <Text style={n.roomIdText}>Room ID: {item.room.id}</Text>
+                </View>
+                {item.room.unread > 0 && (
+                  <View style={n.count}>
+                    <Text style={n.countText}>
+                      {item.room.unread > 5 ? "5+" : item.room.unread}
+                    </Text>
+                  </View>
+                )}
+                <Text style={[n.date, n.roomDate]} numberOfLines={1}>
+                  {item.date}
+                </Text>
+              </View>
+            )}
           </View>
         </Pressable>
       </Animated.View>
@@ -334,7 +356,12 @@ export function NotificationsScreen({ onBack }: { onBack: () => void }) {
                       open ? item.id : curr === item.id ? null : curr,
                     )
                   }
-                  onPress={() => markRead([item.id])}
+                  onPress={() => {
+                    markRead([item.id]);
+                    if (!item.room) return;
+                    onBack();
+                    openChatRoom(item.room);
+                  }}
                   onDelete={() => {
                     removeNotification(item.id);
                     setUndoId(item.id);
@@ -489,6 +516,30 @@ const n = StyleSheet.create({
     backgroundColor: ACCENT,
   },
   dotRead: { backgroundColor: "transparent" },
+  roomLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 8,
+  },
+  roomId: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 9,
+    backgroundColor: "rgba(255,255,255,0.07)",
+  },
+  roomIdText: { ...MEDIUM, fontSize: 10, color: "rgba(255,255,255,0.7)" },
+  count: {
+    minWidth: 24,
+    height: 22,
+    paddingHorizontal: 6,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: ACCENT,
+  },
+  countText: { ...BOLD, fontSize: 10, color: "#1A0B2E" },
+  roomDate: { flex: 1, marginLeft: 0, textAlign: "right", fontSize: 10 },
   message: {
     ...MEDIUM,
     marginTop: 4,
